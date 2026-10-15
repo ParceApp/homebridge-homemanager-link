@@ -1,0 +1,56 @@
+{
+  "name": "homebridge-homemanager-link",
+  "displayName": "Homemanager Link",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Homebridge plugin for seamless pairing and management with Homemanager Cloud.",
+  "author": "ParceApp",
+  "license": "Apache-2.0",
+  "homepage": "https://homemanager-app.de",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ParceApp/homebridge-homemanager-link.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ParceApp/homebridge-homemanager-link/issues"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "homemanager"
+  ],
+  "main": "dist/index.js",
+  "engines": {
+    "node": "^22.10.0 || ^24.0.0 || ^26.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "scripts": {
+    "build": "rimraf ./dist && tsc && npm run plugin-ui",
+    "plugin-ui": "node -e \"const fs = require('fs'); fs.mkdirSync('./dist/homebridge-ui/public', { recursive: true }); fs.copyFileSync('./src/homebridge-ui/public/index.html', './dist/homebridge-ui/public/index.html');\"",
+    "lint": "eslint . --max-warnings=0",
+    "prepublishOnly": "npm run lint && npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
+    "watch": "nodemon",
+    "pair": "node scripts/pair.js"
+  },
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.2.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.2.0",
+    "eslint": "^10.9.0",
+    "globals": "^17.13.0",
+    "homebridge": "^2.4.0",
+    "homebridge-config-ui-x": "^5.29.0",
+    "nodemon": "^3.1.14",
+    "rimraf": "^6.1.3",
+    "socket.io-client": "^4.8.4",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.67.0",
+    "vitest": "^5.0.4"
+  }
+}

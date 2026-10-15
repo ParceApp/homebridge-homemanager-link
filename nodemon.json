@@ -1,0 +1,12 @@
+{
+  "watch": [
+    "src"
+  ],
+  "ext": "ts,html,json",
+  "ignore": [],
+  "exec": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
+  "signal": "SIGTERM",
+  "env": {
+    "NODE_OPTIONS": "--trace-warnings"
+  }
+}

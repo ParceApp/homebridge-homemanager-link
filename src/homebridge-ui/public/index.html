@@ -1,0 +1,428 @@
+<style>
+  .dark-mode {
+    background-color: #242424;
+    color: lightgrey;
+  }
+
+  .dark-mode .form-control {
+    background-color: #333333 !important;
+    border: none !important;
+    color: #eeeeee !important;
+  }
+
+  .dark-mode thead,
+  .dark-mode tbody,
+  .dark-mode tr {
+    border-style: hidden;
+  }
+
+  .dark-mode th {
+    color: #eeeeee !important;
+    font-weight: 500 !important;
+  }
+
+  .dark-mode .table {
+    color: #eeeeee;
+  }
+
+  .dark-mode .card {
+    background-color: #2b2b2b;
+    border-color: #404040;
+  }
+
+  .dark-mode .card-body {
+    color: #eeeeee;
+  }
+
+  .dark-mode .text-muted {
+    color: #aaaaaa !important;
+  }
+
+  .dark-mode code {
+    color: #e83e8c;
+    background-color: #1e1e1e;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .btn-purple,
+  .btn-purple:active,
+  .btn-purple:focus {
+    background-color: #6f42c1 !important;
+    border-color: #6f42c1 !important;
+    color: #ffffff !important;
+  }
+
+  .btn-purple:hover {
+    background-color: #5e35b1 !important;
+    border-color: #5e35b1 !important;
+    color: #ffffff !important;
+  }
+
+  .btn-elegant,
+  .btn-elegant:active,
+  .btn-elegant:focus {
+    background-color: #2e2e2e !important;
+    border-color: #2e2e2e !important;
+    color: #ffffff !important;
+    opacity: 0.75;
+  }
+
+  .btn-elegant:hover {
+    opacity: 1;
+    color: #ffffff !important;
+  }
+
+  .dark-mode .btn-elegant,
+  .dark-mode .btn-elegant:active,
+  .dark-mode .btn-elegant:focus {
+    background-color: #383838 !important;
+    border-color: #383838 !important;
+    color: #cccccc !important;
+    opacity: 0.85;
+  }
+
+  .dark-mode .btn-elegant:hover {
+    opacity: 1;
+    color: #ffffff !important;
+  }
+</style>
+<p class="text-center">
+  <img
+    src="https://homemanager-app.de/images/hm_icon.svg"
+    alt="Homemanager logo"
+    style="width: 84px; height: 84px; border-radius: 18px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);" />
+</p>
+<div id="pageIntro" style="display: none">
+  <p class="lead text-center">Thank you for installing <strong>Homemanager Link</strong></p>
+  <p class="text-center text-muted">Connect your Homebridge server with the Homemanager app on iOS &amp; iPadOS.</p>
+  <div class="text-center mt-3">
+    <button type="button" class="btn btn-primary" id="introLink">Continue &rarr;</button>
+  </div>
+</div>
+<div id="menuWrapper" class="btn-group w-100 mb-0" role="group" aria-label="UI Menu" style="display: none">
+  <button type="button" class="btn btn-purple" id="menuSettings">Settings</button>
+  <button type="button" class="btn btn-elegant mr-0" id="menuStatus">Connection Status</button>
+</div>
+<div id="disabledBanner" class="alert alert-secondary mb-0 mt-3" role="alert" style="display: none">
+  Plugin is currently disabled
+  <button id="disabledEnable" type="button" class="btn btn-link p-0 m-0 float-right">Enable</button>
+</div>
+<div id="pageStatus" class="mt-4" style="display: none">
+  <div id="statusAlert" class="alert alert-secondary" role="alert">
+    Checking connection status...
+  </div>
+
+  <table class="table w-100" id="statusTable">
+    <thead>
+      <tr class="table-active">
+        <th scope="col" style="width: 40%">Property</th>
+        <th scope="col" style="width: 60%">Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Connection State</th>
+        <td id="statusState"><span class="badge badge-secondary" id="statusStateBadge">Checking...</span></td>
+      </tr>
+      <tr>
+        <th scope="row">Server ID</th>
+        <td id="statusServerId"><span class="text-muted">N/A</span></td>
+      </tr>
+      <tr>
+        <th scope="row">Cloud API</th>
+        <td id="statusApiBaseUrl"><code>https://api.homemanager-app.de/v1</code></td>
+      </tr>
+      <tr id="rowLinkedSince" style="display: none">
+        <th scope="row">Linked Since</th>
+        <td id="statusLinkedAt"></td>
+      </tr>
+      <tr id="rowTokenExpiry" style="display: none">
+        <th scope="row">Token Expiry</th>
+        <td id="statusTokenExpiry"></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div id="statusInstructions" class="mt-3"></div>
+
+  <div class="mt-4 text-center" id="statusActions">
+    <button type="button" class="btn btn-primary" id="btnRefreshStatus">Refresh Status</button>
+    <button type="button" class="btn btn-outline-danger ml-2" id="btnUnlink" style="display: none">
+      Unlink Server
+    </button>
+  </div>
+
+  <div id="unlinkConfirmCard" class="card border-danger mt-3" style="display: none">
+    <div class="card-body">
+      <h5 class="card-title text-danger">Unlink this Server?</h5>
+      <p class="card-text">
+        Are you sure you want to disconnect this Homebridge instance from Homemanager Cloud? Your cloud session will be revoked and you will need to re-link from the mobile app.
+      </p>
+      <div class="text-right">
+        <button type="button" class="btn btn-secondary mr-2" id="unlinkCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="unlinkConfirm">Yes, Unlink Server</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  (async () => {
+    try {
+      const hasHomebridge = typeof homebridge !== 'undefined';
+      const currentConfig = hasHomebridge && typeof homebridge.getPluginConfig === 'function'
+        ? await homebridge.getPluginConfig()
+        : [{ name: 'Homemanager' }];
+
+      const menuWrapper = document.getElementById('menuWrapper');
+      const menuSettings = document.getElementById('menuSettings');
+      const menuStatus = document.getElementById('menuStatus');
+      const pageIntro = document.getElementById('pageIntro');
+      const pageStatus = document.getElementById('pageStatus');
+      const disabledBanner = document.getElementById('disabledBanner');
+      const disabledEnable = document.getElementById('disabledEnable');
+      const introLink = document.getElementById('introLink');
+
+      const statusAlert = document.getElementById('statusAlert');
+      const statusStateBadge = document.getElementById('statusStateBadge');
+      const statusServerId = document.getElementById('statusServerId');
+      const statusApiBaseUrl = document.getElementById('statusApiBaseUrl');
+      const rowLinkedSince = document.getElementById('rowLinkedSince');
+      const statusLinkedAt = document.getElementById('statusLinkedAt');
+      const rowTokenExpiry = document.getElementById('rowTokenExpiry');
+      const statusTokenExpiry = document.getElementById('statusTokenExpiry');
+      const statusInstructions = document.getElementById('statusInstructions');
+      const btnRefreshStatus = document.getElementById('btnRefreshStatus');
+      const btnUnlink = document.getElementById('btnUnlink');
+      const unlinkConfirmCard = document.getElementById('unlinkConfirmCard');
+      const unlinkCancel = document.getElementById('unlinkCancel');
+      const unlinkConfirm = document.getElementById('unlinkConfirm');
+
+      function esc(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      function updateUI(status) {
+        btnUnlink.style.display = 'none';
+        unlinkConfirmCard.style.display = 'none';
+
+        if (!status || !status.pluginRunning) {
+          statusAlert.className = 'alert alert-danger';
+          statusAlert.innerHTML = '<strong>Plugin Not Running:</strong> The Homemanager plugin platform is not running. Please verify your configuration and restart Homebridge (or its child bridge).';
+          statusStateBadge.className = 'badge badge-danger';
+          statusStateBadge.textContent = 'Not Running';
+          statusServerId.innerHTML = '<span class="text-muted">N/A</span>';
+          statusApiBaseUrl.innerHTML = '<code>' + esc(status?.apiBaseUrl || 'https://api.homemanager-app.de/v1') + '</code>';
+          rowLinkedSince.style.display = 'none';
+          rowTokenExpiry.style.display = 'none';
+          statusInstructions.innerHTML = '<p class="text-muted mb-0">Ensure the platform is configured in your Homebridge configuration file.</p>';
+          return;
+        }
+
+        statusApiBaseUrl.innerHTML = '<code>' + esc(status.apiBaseUrl || 'https://api.homemanager-app.de/v1') + '</code>';
+
+        if (status.state === 'ACTIVE' || status.state === 'REFRESHING') {
+          statusAlert.className = 'alert alert-success';
+          statusAlert.innerHTML = '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud.';
+          statusStateBadge.className = 'badge badge-success';
+          statusStateBadge.textContent = status.state === 'REFRESHING' ? 'Refreshing Token…' : 'Linked & Active';
+          statusServerId.innerHTML = '<code>' + esc(status.serverId || 'N/A') + '</code>';
+
+          if (status.linkedAt) {
+            rowLinkedSince.style.display = '';
+            statusLinkedAt.textContent = new Date(status.linkedAt).toLocaleString();
+          } else {
+            rowLinkedSince.style.display = 'none';
+          }
+
+          if (status.tokenExpiry) {
+            rowTokenExpiry.style.display = '';
+            statusTokenExpiry.textContent = new Date(status.tokenExpiry).toLocaleString();
+          } else {
+            rowTokenExpiry.style.display = 'none';
+          }
+
+          btnUnlink.style.display = 'inline-block';
+          statusInstructions.innerHTML = '<p class="text-muted mb-0">You can manage this server directly through the <strong>Homemanager app</strong> on your iOS or iPadOS device.</p>';
+        } else if (status.state === 'RELINK_REQUIRED') {
+          statusAlert.className = 'alert alert-warning';
+          statusAlert.innerHTML = '<strong>Relink Required:</strong> Your cloud session has expired or the token was rotated. Please open the Homemanager app to re-authorize this server.';
+          statusStateBadge.className = 'badge badge-warning';
+          statusStateBadge.textContent = 'Relink Required';
+          statusServerId.innerHTML = '<code>' + esc(status.serverId || 'N/A') + '</code>';
+          rowLinkedSince.style.display = 'none';
+          rowTokenExpiry.style.display = 'none';
+          btnUnlink.style.display = 'inline-block';
+          statusInstructions.innerHTML = '<p class="text-muted mb-0">Open the <strong>Homemanager app</strong> on your iPhone or iPad, tap your server, and approve the re-authorization.</p>';
+        } else if (status.state === 'PAIRING') {
+          statusAlert.className = 'alert alert-info';
+          statusAlert.innerHTML = '<strong>Linking in Progress:</strong> Linking this server with Homemanager Cloud…';
+          statusStateBadge.className = 'badge badge-info';
+          statusStateBadge.textContent = 'Linking…';
+          statusServerId.innerHTML = '<span class="text-muted">Linking…</span>';
+          rowLinkedSince.style.display = 'none';
+          rowTokenExpiry.style.display = 'none';
+          statusInstructions.innerHTML = '<p class="text-muted mb-0">Completing authentication handshake with Homemanager Cloud.</p>';
+        } else {
+          statusAlert.className = 'alert alert-secondary';
+          statusAlert.innerHTML = '<strong>Ready to Pair:</strong> This server is not yet linked to Homemanager Cloud.';
+          statusStateBadge.className = 'badge badge-secondary';
+          statusStateBadge.textContent = 'Ready to Pair';
+          statusServerId.innerHTML = '<span class="text-muted">Not linked yet</span>';
+          rowLinkedSince.style.display = 'none';
+          rowTokenExpiry.style.display = 'none';
+          statusInstructions.innerHTML = '<p class="mb-0">Open the <strong>Homemanager app</strong> on your iPhone or iPad, tap <strong>Add Server</strong>, and follow the instructions to link this Homebridge instance.</p>';
+        }
+      }
+
+      async function fetchStatus() {
+        try {
+          if (hasHomebridge && typeof homebridge.request === 'function') {
+            const status = await homebridge.request('/status');
+            updateUI(status);
+          } else {
+            updateUI({
+              pluginRunning: true,
+              state: 'UNPAIRED',
+              serverId: null,
+              apiBaseUrl: 'https://api.homemanager-app.de/v1',
+              tokenExpiry: null,
+              linkedAt: null,
+            });
+          }
+        } catch (err) {
+          console.error('Failed to load status:', err);
+          updateUI({
+            pluginRunning: false,
+            error: err.message || String(err),
+          });
+        }
+      }
+
+      const showIntro = () => {
+        introLink.addEventListener('click', () => {
+          if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+          pageIntro.style.display = 'none';
+          menuWrapper.style.display = 'inline-flex';
+          showSettings();
+          if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        });
+        menuWrapper.style.display = 'none';
+        pageIntro.style.display = 'block';
+      };
+
+      const showSettings = () => {
+        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        menuStatus.classList.remove('btn-purple');
+        menuStatus.classList.add('btn-elegant');
+        menuSettings.classList.add('btn-purple');
+        menuSettings.classList.remove('btn-elegant');
+        pageStatus.style.display = 'none';
+        if (hasHomebridge && typeof homebridge.showSchemaForm === 'function') {
+          homebridge.showSchemaForm();
+        }
+        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+      };
+
+      const showStatus = async () => {
+        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        if (hasHomebridge && typeof homebridge.hideSchemaForm === 'function') {
+          homebridge.hideSchemaForm();
+        }
+        menuStatus.classList.add('btn-purple');
+        menuStatus.classList.remove('btn-elegant');
+        menuSettings.classList.remove('btn-purple');
+        menuSettings.classList.add('btn-elegant');
+        pageStatus.style.display = 'block';
+        await fetchStatus();
+        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+      };
+
+      const showDisabledBanner = () => {
+        disabledBanner.style.display = 'block';
+      };
+
+      const enablePlugin = async () => {
+        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        disabledBanner.style.display = 'none';
+        if (currentConfig.length > 0) {
+          currentConfig[0].disablePlugin = false;
+          if (hasHomebridge) {
+            await homebridge.updatePluginConfig(currentConfig);
+            await homebridge.savePluginConfig();
+          }
+        }
+        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+      };
+
+      menuStatus.addEventListener('click', () => showStatus());
+      menuSettings.addEventListener('click', () => showSettings());
+      disabledEnable.addEventListener('click', () => enablePlugin());
+
+      btnRefreshStatus.addEventListener('click', async () => {
+        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        await fetchStatus();
+        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        if (hasHomebridge && homebridge.toast) {
+          homebridge.toast.info('Status updated', 'Homemanager Link');
+        }
+      });
+
+      btnUnlink.addEventListener('click', () => {
+        unlinkConfirmCard.style.display = 'block';
+        btnUnlink.style.display = 'none';
+      });
+
+      unlinkCancel.addEventListener('click', () => {
+        unlinkConfirmCard.style.display = 'none';
+        btnUnlink.style.display = 'inline-block';
+      });
+
+      unlinkConfirm.addEventListener('click', async () => {
+        unlinkConfirmCard.style.display = 'none';
+        try {
+          if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+          if (hasHomebridge && typeof homebridge.request === 'function') {
+            const res = await homebridge.request('/unlink');
+            updateUI(res);
+            if (homebridge.toast) {
+              homebridge.toast.success('Server unlinked successfully', 'Homemanager Link');
+            }
+          }
+        } catch (err) {
+          if (hasHomebridge && homebridge.toast) {
+            homebridge.toast.error(err.message || String(err), 'Unlink Failed');
+          } else {
+            alert('Unlink failed: ' + err.message);
+          }
+        } finally {
+          if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        }
+      });
+
+      if (currentConfig.length) {
+        menuWrapper.style.display = 'inline-flex';
+        showSettings();
+        if (currentConfig[0].disablePlugin) {
+          showDisabledBanner();
+        }
+      } else {
+        currentConfig.push({ name: 'Homemanager' });
+        if (hasHomebridge) {
+          await homebridge.updatePluginConfig(currentConfig);
+        }
+        showIntro();
+      }
+    } catch (err) {
+      if (typeof homebridge !== 'undefined' && homebridge.toast) {
+        homebridge.toast.error(err.message, 'Error');
+      } else {
+        console.error(err);
+      }
+    } finally {
+      if (typeof homebridge !== 'undefined' && typeof homebridge.hideSpinner === 'function') {
+        homebridge.hideSpinner();
+      }
+    }
+  })();
+</script>

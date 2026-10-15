@@ -1,0 +1,40 @@
+{
+  "pluginAlias": "Homemanager",
+  "pluginType": "platform",
+  "singular": true,
+  "customUi": true,
+  "customUiPath": "./dist/homebridge-ui",
+  "strictValidation": false,
+  "schema": {
+    "type": "object",
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Homemanager"
+      },
+      "apiBaseUrl": {
+        "title": "Cloud API Base URL",
+        "type": "string",
+        "default": "https://api.homemanager-app.de/v1",
+        "description": "Homemanager Cloud API base URL. Must use https; plain http is only accepted for localhost during development."
+      }
+    }
+  },
+  "layout": [
+    "name",
+    {
+      "type": "fieldset",
+      "title": "Advanced Settings",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "apiBaseUrl"
+      ]
+    }
+  ]
+}
