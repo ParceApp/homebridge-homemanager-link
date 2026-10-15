@@ -15,7 +15,6 @@ export class ApiError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
-    public readonly data?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -71,14 +70,7 @@ export class HomemanagerApiClient {
       return data.tokens;
     }
 
-    let errorDetail: string;
-    try {
-      const errJson = await response.json();
-      errorDetail = JSON.stringify(errJson);
-    } catch {
-      errorDetail = await response.text();
-    }
-
+    const errorDetail = await response.text().catch(() => '');
     throw new ClaimFailedError(
       response.status,
       `Claim request failed with status ${response.status}: ${errorDetail}`,
@@ -124,26 +116,18 @@ export class HomemanagerApiClient {
    */
   async revokeToken(refreshToken: string): Promise<void> {
     const url = `${this.baseUrl}/auth/server/token/revoke`;
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ refreshToken }),
-        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-      });
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken }),
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
 
-      // Both 200 and 401 (already revoked / invalid) represent success for unlinking
-      if (response.status !== 200 && response.status !== 401) {
-        throw new ApiError(response.status, `Revoke token failed with HTTP ${response.status}`);
-      }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        throw err;
-      }
-      // Network failure: we still want unlinking to proceed locally
-      throw new ApiError(500, `Network failure while revoking token: ${String(err)}`);
+    // Both 200 and 401 (already revoked / invalid) represent success for unlinking
+    if (response.status !== 200 && response.status !== 401) {
+      throw new ApiError(response.status, `Revoke token failed with HTTP ${response.status}`);
     }
   }
 }

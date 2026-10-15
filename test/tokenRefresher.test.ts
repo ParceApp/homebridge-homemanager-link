@@ -96,6 +96,21 @@ describe('TokenRefresher', () => {
     expect(store.load()?.tokens?.refreshToken).toBe('ref_new');
   });
 
+  it('retries the save, not the rotation, when persisting new tokens fails', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ accessToken: makeAccessToken(), refreshToken: 'ref_new' }),
+    );
+    vi.spyOn(store, 'save').mockImplementationOnce(() => {
+      throw new Error('ENOSPC');
+    });
+
+    await expect(refresher.refreshNow()).rejects.toThrow('ENOSPC');
+    await refresher.refreshNow();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(store.load()?.tokens?.refreshToken).toBe('ref_new');
+  });
+
   it('does nothing after stop()', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     refresher.stop();

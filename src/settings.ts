@@ -24,8 +24,11 @@ export const HTTP_TIMEOUT_MS = 15_000;
 /** Link requests older than this are discarded unprocessed so registration tokens never linger on disk. */
 export const REQUEST_TTL_MS = 2 * 60_000;
 
-/** How long the UI server waits for the platform to answer a link request. */
-export const UI_RESPONSE_TIMEOUT_MS = 20_000;
+/**
+ * How long the UI server waits for the platform to answer a link request. Worst case: request pickup
+ * by polling (POLL_INTERVAL_MS) + waiting for an in-flight refresh + the claim itself (2 x HTTP_TIMEOUT_MS).
+ */
+export const UI_RESPONSE_TIMEOUT_MS = 40_000;
 
 /** Interval at which the platform refreshes the heartbeat in status.json. */
 export const STATUS_HEARTBEAT_MS = 30_000;

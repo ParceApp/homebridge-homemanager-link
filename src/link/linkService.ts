@@ -32,7 +32,13 @@ export class LinkService {
    */
   claim(registrationToken: string): Promise<void> {
     return this.mutex.runExclusive(async () => {
-      if (this.store.load()?.tokens) {
+      let linked = false;
+      try {
+        linked = Boolean(this.store.load()?.tokens);
+      } catch {
+        // An unreadable credentials file holds no usable tokens; a successful claim replaces it.
+      }
+      if (linked) {
         throw new LinkError('ALREADY_LINKED', 'This server is already linked. Unlink it before linking again.');
       }
 

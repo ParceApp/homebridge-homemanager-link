@@ -1,4 +1,5 @@
 import type { Logging } from 'homebridge';
+import type { AuthTokens } from '../shared/protocol.js';
 import type { HomemanagerApiClient } from './apiClient.js';
 import { TokenExpiredOrReusedError } from './apiClient.js';
 import type { CredentialStore } from './credentialStore.js';
@@ -27,6 +28,8 @@ export class TokenRefresher {
   private inFlight: Promise<void> | null = null;
   private retryDelayMs = INITIAL_RETRY_MS;
   private running = false;
+  /** Rotated tokens whose save failed. The old refresh token is spent, so retry the save, not the rotation. */
+  private unsaved: AuthTokens | null = null;
 
   constructor(
     private readonly apiClient: HomemanagerApiClient,
@@ -41,6 +44,7 @@ export class TokenRefresher {
    */
   start(accessToken: string): void {
     this.running = true;
+    this.unsaved = null;
     this.retryDelayMs = INITIAL_RETRY_MS;
     const delay = getMillisecondsUntilExpiry(accessToken, REFRESH_MARGIN_SECONDS);
     this.log.debug(`Next token refresh in ${Math.round(delay / 1000)}s`);
@@ -94,8 +98,10 @@ export class TokenRefresher {
     this.events.onRefreshingChange?.(true);
     try {
       this.log.debug('Refreshing cloud API access token...');
-      const tokens = await this.apiClient.refreshToken(creds.tokens.refreshToken);
+      const tokens = this.unsaved ?? await this.apiClient.refreshToken(creds.tokens.refreshToken);
+      this.unsaved = tokens;
       this.store.save({ ...creds, tokens, updatedAt: new Date().toISOString() });
+      this.unsaved = null;
       this.log.debug('Cloud API access token refreshed.');
       this.events.onRefreshingChange?.(false);
       this.events.onRefreshed?.();

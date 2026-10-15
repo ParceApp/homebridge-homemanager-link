@@ -169,10 +169,7 @@
 <script>
   (async () => {
     try {
-      const hasHomebridge = typeof homebridge !== 'undefined';
-      const currentConfig = hasHomebridge && typeof homebridge.getPluginConfig === 'function'
-        ? await homebridge.getPluginConfig()
-        : [{ name: 'Homemanager' }];
+      const currentConfig = await homebridge.getPluginConfig();
 
       const menuWrapper = document.getElementById('menuWrapper');
       const menuSettings = document.getElementById('menuSettings');
@@ -277,19 +274,7 @@
 
       async function fetchStatus() {
         try {
-          if (hasHomebridge && typeof homebridge.request === 'function') {
-            const status = await homebridge.request('/status');
-            updateUI(status);
-          } else {
-            updateUI({
-              pluginRunning: true,
-              state: 'UNPAIRED',
-              serverId: null,
-              apiBaseUrl: 'https://api.homemanager-app.de/v1',
-              tokenExpiry: null,
-              linkedAt: null,
-            });
-          }
+          updateUI(await homebridge.request('/status'));
         } catch (err) {
           console.error('Failed to load status:', err);
           updateUI({
@@ -301,41 +286,37 @@
 
       const showIntro = () => {
         introLink.addEventListener('click', () => {
-          if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+          homebridge.showSpinner();
           pageIntro.style.display = 'none';
           menuWrapper.style.display = 'inline-flex';
           showSettings();
-          if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+          homebridge.hideSpinner();
         });
         menuWrapper.style.display = 'none';
         pageIntro.style.display = 'block';
       };
 
       const showSettings = () => {
-        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        homebridge.showSpinner();
         menuStatus.classList.remove('btn-purple');
         menuStatus.classList.add('btn-elegant');
         menuSettings.classList.add('btn-purple');
         menuSettings.classList.remove('btn-elegant');
         pageStatus.style.display = 'none';
-        if (hasHomebridge && typeof homebridge.showSchemaForm === 'function') {
-          homebridge.showSchemaForm();
-        }
-        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        homebridge.showSchemaForm();
+        homebridge.hideSpinner();
       };
 
       const showStatus = async () => {
-        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
-        if (hasHomebridge && typeof homebridge.hideSchemaForm === 'function') {
-          homebridge.hideSchemaForm();
-        }
+        homebridge.showSpinner();
+        homebridge.hideSchemaForm();
         menuStatus.classList.add('btn-purple');
         menuStatus.classList.remove('btn-elegant');
         menuSettings.classList.remove('btn-purple');
         menuSettings.classList.add('btn-elegant');
         pageStatus.style.display = 'block';
         await fetchStatus();
-        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        homebridge.hideSpinner();
       };
 
       const showDisabledBanner = () => {
@@ -343,16 +324,14 @@
       };
 
       const enablePlugin = async () => {
-        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        homebridge.showSpinner();
         disabledBanner.style.display = 'none';
         if (currentConfig.length > 0) {
           currentConfig[0].disablePlugin = false;
-          if (hasHomebridge) {
-            await homebridge.updatePluginConfig(currentConfig);
-            await homebridge.savePluginConfig();
-          }
+          await homebridge.updatePluginConfig(currentConfig);
+          await homebridge.savePluginConfig();
         }
-        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+        homebridge.hideSpinner();
       };
 
       menuStatus.addEventListener('click', () => showStatus());
@@ -360,12 +339,10 @@
       disabledEnable.addEventListener('click', () => enablePlugin());
 
       btnRefreshStatus.addEventListener('click', async () => {
-        if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
+        homebridge.showSpinner();
         await fetchStatus();
-        if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
-        if (hasHomebridge && homebridge.toast) {
-          homebridge.toast.info('Status updated', 'Homemanager Link');
-        }
+        homebridge.hideSpinner();
+        homebridge.toast.info('Status updated', 'Homemanager Link');
       });
 
       btnUnlink.addEventListener('click', () => {
@@ -381,22 +358,13 @@
       unlinkConfirm.addEventListener('click', async () => {
         unlinkConfirmCard.style.display = 'none';
         try {
-          if (hasHomebridge && typeof homebridge.showSpinner === 'function') homebridge.showSpinner();
-          if (hasHomebridge && typeof homebridge.request === 'function') {
-            const res = await homebridge.request('/unlink');
-            updateUI(res);
-            if (homebridge.toast) {
-              homebridge.toast.success('Server unlinked successfully', 'Homemanager Link');
-            }
-          }
+          homebridge.showSpinner();
+          updateUI(await homebridge.request('/unlink'));
+          homebridge.toast.success('Server unlinked successfully', 'Homemanager Link');
         } catch (err) {
-          if (hasHomebridge && homebridge.toast) {
-            homebridge.toast.error(err.message || String(err), 'Unlink Failed');
-          } else {
-            alert('Unlink failed: ' + err.message);
-          }
+          homebridge.toast.error(err.message || String(err), 'Unlink Failed');
         } finally {
-          if (hasHomebridge && typeof homebridge.hideSpinner === 'function') homebridge.hideSpinner();
+          homebridge.hideSpinner();
         }
       });
 
@@ -408,21 +376,13 @@
         }
       } else {
         currentConfig.push({ name: 'Homemanager' });
-        if (hasHomebridge) {
-          await homebridge.updatePluginConfig(currentConfig);
-        }
+        await homebridge.updatePluginConfig(currentConfig);
         showIntro();
       }
     } catch (err) {
-      if (typeof homebridge !== 'undefined' && homebridge.toast) {
-        homebridge.toast.error(err.message, 'Error');
-      } else {
-        console.error(err);
-      }
+      homebridge.toast.error(err.message, 'Error');
     } finally {
-      if (typeof homebridge !== 'undefined' && typeof homebridge.hideSpinner === 'function') {
-        homebridge.hideSpinner();
-      }
+      homebridge.hideSpinner();
     }
   })();
 </script>

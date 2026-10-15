@@ -62,6 +62,19 @@ describe('UI relay (LinkClient <-> RequestInbox)', () => {
     expect(unlinked).toMatchObject({ state: 'UNPAIRED', serverId: null });
   });
 
+  it('shows an unreadable credentials file as RELINK_REQUIRED and lets a claim replace it', async () => {
+    const paths = resolvePaths(storagePath);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    fs.writeFileSync(paths.credentials, 'garbage');
+    core.start();
+    expect(client.getStatus().state).toBe('RELINK_REQUIRED');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_fixed'), refreshToken: 'ref' } }, 201),
+    );
+    expect(await client.submit('claim', 'reg')).toMatchObject({ state: 'ACTIVE', serverId: 'srv_fixed' });
+  });
+
   it('drops expired and malformed requests without executing them', async () => {
     const paths = resolvePaths(storagePath);
     writeJsonAtomic(path.join(paths.requests, 'old.json'), {

@@ -94,6 +94,10 @@ export class HomemanagerCore {
       return 'REFRESHING';
     }
     const creds = this.loadCredentials();
+    // An unreadable file is not "unpaired": RELINK_REQUIRED shows Unlink, which removes it.
+    if (this.storeError) {
+      return 'RELINK_REQUIRED';
+    }
     if (creds?.tokens) {
       return 'ACTIVE';
     }
