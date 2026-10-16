@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { STORAGE_DIR_NAME } from '../settings.js';
 
-export interface StoragePaths {
+export type StoragePaths = {
   dir: string;
   /** Tokens. Written and read by the platform only. */
   credentials: string;

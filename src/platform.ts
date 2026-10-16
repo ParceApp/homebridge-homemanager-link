@@ -20,6 +20,7 @@ export class HomemanagerPlatform implements DynamicPlatformPlugin {
         storagePath: this.api.user.storagePath(),
         apiBaseUrl,
         log: this.log,
+        api: this.api,
       });
     } catch (err) {
       this.log.error(`Homemanager Link disabled: ${err instanceof Error ? err.message : String(err)}`);

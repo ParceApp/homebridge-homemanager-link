@@ -6,7 +6,7 @@ import { LINK_PROTOCOL_VERSION, LinkError } from '../shared/protocol.js';
 
 export type UiStatus = LinkStatus & { pluginRunning: boolean };
 
-export interface LinkClientOptions {
+export type LinkClientOptions = {
   responseTimeoutMs?: number;
 }
 

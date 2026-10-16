@@ -7,6 +7,9 @@ import { LinkClient } from '../src/homebridge-ui/linkClient.js';
 import { connectTo, linkEndpoints, readFrame } from '../src/shared/ipc.js';
 import { resolvePaths } from '../src/shared/paths.js';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
+import axios from 'axios';
+
+axios.defaults.adapter = 'fetch';
 
 async function rawRequest(storagePath: string, payload: string): Promise<unknown> {
   const socket = await connectTo(linkEndpoints(storagePath)[0].path, 1_000);

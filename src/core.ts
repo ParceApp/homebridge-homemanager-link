@@ -1,4 +1,4 @@
-import type { Logging } from 'homebridge';
+import type { API, Logging } from 'homebridge';
 import { CredentialStore } from './auth/credentialStore.js';
 import { AsyncMutex } from './util/mutex.js';
 import { TokenRefresher } from './auth/tokenRefresher.js';
@@ -9,11 +9,15 @@ import { resolvePaths } from './shared/paths.js';
 import type { AuthState, LinkStatus } from './shared/protocol.js';
 import { createHmCloudApiClient, HmCloudApiClient } from './api/api.js';
 import axios from 'axios';
+import { IWorker } from './workers/worker.js';
+import { MetricsWorker } from './workers/metrics/metricsWorker.js';
+import { resolvePlatformUi } from './platformUi/platformUi.js';
 
-export interface HomemanagerCoreOptions {
+export type HomemanagerCoreOptions = {
   storagePath: string;
   apiBaseUrl: string;
   log: Logging;
+  api: API
 }
 
 /**
@@ -30,6 +34,9 @@ export class HomemanagerCore {
   private pairing = false;
   private refreshing = false;
   private storeError: Error | null = null;
+  private workers: IWorker[] = [];
+  private workersRunning = false;
+  private workerSync: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: HomemanagerCoreOptions) {
     const { log } = options;
@@ -42,16 +49,22 @@ export class HomemanagerCore {
       onRefreshingChange: (refreshing) => {
         this.refreshing = refreshing;
       },
+      onRelinkRequired: () => this.syncWorkers(),
     });
 
     this.linkService = new LinkService(this.apiClient, this.store, this.refresher, mutex, log, {
       onPairingChange: (pairing) => {
         this.pairing = pairing;
       },
-
+      onLinked: () => this.syncWorkers(),
+      onUnlinked: () => this.syncWorkers(),
     });
 
     this.linkServer = new LinkServer(options.storagePath, this.linkService, () => this.snapshot(), log);
+
+    const platformUi = resolvePlatformUi(options.storagePath);
+
+    this.workers.push(new MetricsWorker(this.apiClient, this.refresher, this.options.api, platformUi, log));
   }
 
   async start(): Promise<void> {
@@ -60,11 +73,13 @@ export class HomemanagerCore {
     if (creds?.refreshToken) {
       this.refresher.start();
     }
+    this.syncWorkers();
     await this.linkServer.start();
   }
 
   stop(): void {
     this.linkServer.stop();
+    this.queueWorkers(false);
     this.refresher.stop();
   }
 
@@ -84,6 +99,30 @@ export class HomemanagerCore {
       return 'ACTIVE';
     }
     return creds?.relinkRequired ? 'RELINK_REQUIRED' : 'UNPAIRED';
+  }
+
+  /** Runs the workers while linked, regardless of access token validity, and stops them otherwise. */
+  private syncWorkers(): void {
+    const creds = this.loadCredentials();
+    this.queueWorkers(Boolean(creds?.refreshToken && !creds.relinkRequired));
+  }
+
+  /**
+   * Schedules a non-blocking sequential start or stop transition for all workers.
+   */
+  private queueWorkers(running: boolean): void {
+    this.workerSync = this.workerSync.then(async () => {
+      if (running === this.workersRunning) {
+        return;
+      }
+      this.workersRunning = running;
+      const results = await Promise.allSettled(this.workers.map(async (worker) => (running ? worker.start() : worker.stop())));
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          this.options.log.error(`Failed to ${running ? 'start' : 'stop'} worker: ${String(result.reason)}`);
+        }
+      }
+    });
   }
 
   private loadCredentials() {

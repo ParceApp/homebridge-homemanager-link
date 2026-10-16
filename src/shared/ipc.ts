@@ -13,7 +13,7 @@ export const LINK_SOCKET_MODE = 0o600;
 /** sun_path size including the terminating NUL; longer socket paths fail with EINVAL. */
 const SUN_PATH_BYTES: Partial<Record<NodeJS.Platform, number>> = { darwin: 104, freebsd: 104, openbsd: 104, linux: 108 };
 
-export interface LinkEndpoint {
+export type LinkEndpoint = {
   path: string;
   /** Windows named pipe: no file system entry, nothing to chmod or unlink. */
   pipe: boolean;

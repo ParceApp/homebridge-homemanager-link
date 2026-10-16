@@ -1,4 +1,6 @@
-export interface JwtPayload {
+import { createHmac } from 'node:crypto';
+
+export type JwtPayload = {
   exp?: number;
   iat?: number;
   sub?: string;
@@ -21,6 +23,16 @@ export function decodeJwtPayload(token: string): JwtPayload | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Signs a payload as an HS256 JWT without external dependencies.
+ */
+export function signJwtHs256(payload: JwtPayload, secret: string): string {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${signature}`;
 }
 
 /** Largest delay setTimeout accepts; larger values overflow and fire immediately. */

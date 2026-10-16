@@ -10,7 +10,7 @@ const INITIAL_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 10 * 60_000;
 const REFRESH_MARGIN_SECONDS = 90;
 
-export interface TokenRefresherEvents {
+export type TokenRefresherEvents = {
   /** Called when refreshing starts or finishes (in-memory REFRESHING state). */
   onRefreshingChange?: (refreshing: boolean) => void;
   /** Called after a new refresh token has been persisted. */

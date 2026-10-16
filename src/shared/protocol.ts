@@ -30,14 +30,14 @@ export const LINK_PROTOCOL_VERSION = 1;
 
 export type LinkRequestType = 'status' | 'claim' | 'unlink';
 
-export interface LinkRequest {
+export type LinkRequest = {
   v: number;
   type: LinkRequestType;
   registrationToken?: string;
 }
 
 /** Public link state. Never contains tokens. */
-export interface LinkStatus {
+export type LinkStatus = {
   state: AuthState;
   serverId: string | null;
   apiBaseUrl: string;
@@ -49,7 +49,7 @@ export type LinkResponse =
   | { ok: true; status: LinkStatus }
   | { ok: false; error: { code: LinkErrorCode; message: string } };
 
-export interface AuthTokens {
+export type AuthTokens = {
   accessToken: string;
   refreshToken: string;
 }

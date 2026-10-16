@@ -6,7 +6,7 @@ import type { TokenRefresher } from '../auth/tokenRefresher.js';
 import { LinkError } from '../shared/protocol.js';
 import { buildAuthHeaders, HmCloudApiClient } from '../api/api.js';
 
-export interface LinkServiceEvents {
+export type LinkServiceEvents = {
   onPairingChange?: (pairing: boolean) => void;
   onLinked?: () => void;
   onUnlinked?: () => void;
