@@ -1,10 +1,10 @@
 import type { Logging } from 'homebridge';
-import type { HomemanagerApiClient } from '../auth/apiClient.js';
 import type { CredentialStore } from '../auth/credentialStore.js';
 import { getSubject } from '../util/jwt.js';
 import type { AsyncMutex } from '../util/mutex.js';
 import type { TokenRefresher } from '../auth/tokenRefresher.js';
 import { LinkError } from '../shared/protocol.js';
+import { buildAuthHeaders, HmCloudApiClient } from '../api/api.js';
 
 export interface LinkServiceEvents {
   onPairingChange?: (pairing: boolean) => void;
@@ -18,7 +18,7 @@ export interface LinkServiceEvents {
  */
 export class LinkService {
   constructor(
-    private readonly apiClient: HomemanagerApiClient,
+    private readonly apiClient: HmCloudApiClient,
     private readonly store: CredentialStore,
     private readonly refresher: TokenRefresher,
     private readonly mutex: AsyncMutex,
@@ -46,7 +46,8 @@ export class LinkService {
       try {
         let tokens;
         try {
-          tokens = await this.apiClient.claimServer(registrationToken);
+          const res = await this.apiClient.serverAuthControllerClaimServerV1({ headers: buildAuthHeaders(registrationToken) });
+          tokens = res.data.tokens;
         } catch (err) {
           throw new LinkError('CLAIM_FAILED', `Claim failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -91,7 +92,7 @@ export class LinkService {
       this.refresher.stop();
       if (creds.tokens) {
         try {
-          await this.apiClient.unlinkServer(creds.tokens.refreshToken);
+          await this.apiClient.serverAuthControllerUnlinkServerV1({ refreshToken: creds.tokens.refreshToken });
         } catch (err) {
           this.log.warn(`Could not unlink server, removing local credentials anyway: ${String(err)}`);
         }

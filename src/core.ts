@@ -1,5 +1,4 @@
 import type { Logging } from 'homebridge';
-import { HomemanagerApiClient } from './auth/apiClient.js';
 import { CredentialStore } from './auth/credentialStore.js';
 import { getTokenExpiryIso } from './util/jwt.js';
 import { AsyncMutex } from './util/mutex.js';
@@ -9,6 +8,8 @@ import { LinkServer } from './link/linkServer.js';
 import { ensureDir } from './shared/fileStore.js';
 import { resolvePaths } from './shared/paths.js';
 import type { AuthState, LinkStatus } from './shared/protocol.js';
+import { createHmCloudApiClient, HmCloudApiClient } from './api/api.js';
+import axios from 'axios';
 
 export interface HomemanagerCoreOptions {
   storagePath: string;
@@ -23,7 +24,7 @@ export interface HomemanagerCoreOptions {
 export class HomemanagerCore {
   readonly linkService: LinkService;
   private readonly store: CredentialStore;
-  private readonly apiClient: HomemanagerApiClient;
+  private readonly apiClient: HmCloudApiClient;
   private readonly refresher: TokenRefresher;
   private readonly linkServer: LinkServer;
   private readonly paths;
@@ -34,7 +35,7 @@ export class HomemanagerCore {
   constructor(private readonly options: HomemanagerCoreOptions) {
     const { log } = options;
     this.paths = resolvePaths(options.storagePath);
-    this.apiClient = new HomemanagerApiClient(options.apiBaseUrl);
+    this.apiClient = createHmCloudApiClient(axios.create({ baseURL: options.apiBaseUrl }));
     this.store = new CredentialStore(this.paths.credentials);
     const mutex = new AsyncMutex();
 
@@ -105,7 +106,7 @@ export class HomemanagerCore {
     return {
       state: this.getState(),
       serverId: creds?.serverId ?? null,
-      apiBaseUrl: this.apiClient.getBaseUrl(),
+      apiBaseUrl: this.options.apiBaseUrl,
       tokenExpiry: creds?.tokens ? getTokenExpiryIso(creds.tokens.accessToken) : null,
       linkedAt: creds?.linkedAt ?? null,
     };
