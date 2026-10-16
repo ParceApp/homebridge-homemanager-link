@@ -1,13 +1,13 @@
 import { readJson, removeFile, writeJsonAtomic } from '../shared/fileStore.js';
-import type { AuthTokens } from '../shared/protocol.js';
 
 /**
- * Persisted credentials. Only stable states are stored: tokens present (ACTIVE),
+ * Persisted credentials. Only stable states are stored: refresh token present (ACTIVE),
  * relinkRequired (RELINK_REQUIRED) or no file at all (UNPAIRED).
  */
 export interface StoredCredentials {
   serverId: string;
-  tokens?: AuthTokens;
+  /** The access token is never persisted; TokenRefresher holds it in memory. */
+  refreshToken?: string;
   relinkRequired?: boolean;
   linkedAt: string;
   updatedAt: string;

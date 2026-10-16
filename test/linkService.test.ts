@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomemanagerApiClient } from '../src/auth/apiClient.js';
+import axios from 'axios';
+import { createHmCloudApiClient } from '../src/api/api.js';
 import { CredentialStore } from '../src/auth/credentialStore.js';
 import { AsyncMutex } from '../src/util/mutex.js';
 import { TokenRefresher } from '../src/auth/tokenRefresher.js';
@@ -17,7 +18,7 @@ describe('LinkService', () => {
   beforeEach(() => {
     dir = makeTempDir();
     store = new CredentialStore(path.join(dir, 'credentials.json'));
-    const apiClient = new HomemanagerApiClient('http://localhost:3003/v1');
+    const apiClient = createHmCloudApiClient(axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }));
     const mutex = new AsyncMutex();
     const log = makeLog();
     refresher = new TokenRefresher(apiClient, store, mutex, log);
@@ -43,11 +44,10 @@ describe('LinkService', () => {
 
     const creds = store.load();
     expect(creds?.serverId).toBe('srv_from_token');
-    expect(creds?.tokens?.refreshToken).toBe('ref_1');
-    expect(fetchSpy).toHaveBeenCalledWith(
-      'http://localhost:3003/v1/auth/server/claim',
-      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer reg_abc' }) }),
-    );
+    expect(creds?.refreshToken).toBe('ref_1');
+    const req = fetchSpy.mock.calls[0][0] as Request;
+    expect(req.url).toBe('http://localhost:3003/v1/auth/server/claim');
+    expect(req.headers.get('Authorization')).toBe('Bearer reg_abc');
   });
 
   it('rejects a claim while already linked', async () => {
@@ -90,7 +90,7 @@ describe('LinkService', () => {
 
     await service.unlink();
 
-    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3003/v1/auth/server/unlink', expect.anything());
+    expect((fetchSpy.mock.lastCall![0] as Request).url).toBe('http://localhost:3003/v1/auth/server/unlink');
     expect(store.load()).toBeNull();
   });
 

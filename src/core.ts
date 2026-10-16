@@ -1,6 +1,5 @@
 import type { Logging } from 'homebridge';
 import { CredentialStore } from './auth/credentialStore.js';
-import { getTokenExpiryIso } from './util/jwt.js';
 import { AsyncMutex } from './util/mutex.js';
 import { TokenRefresher } from './auth/tokenRefresher.js';
 import { LinkService } from './link/linkService.js';
@@ -49,6 +48,7 @@ export class HomemanagerCore {
       onPairingChange: (pairing) => {
         this.pairing = pairing;
       },
+
     });
 
     this.linkServer = new LinkServer(options.storagePath, this.linkService, () => this.snapshot(), log);
@@ -57,10 +57,9 @@ export class HomemanagerCore {
   async start(): Promise<void> {
     ensureDir(this.paths.dir);
     const creds = this.loadCredentials();
-    if (creds?.tokens) {
-      this.refresher.start(creds.tokens.accessToken);
+    if (creds?.refreshToken) {
+      this.refresher.start();
     }
-    this.options.log.info(`Homemanager Cloud status: ${this.getState()}`);
     await this.linkServer.start();
   }
 
@@ -81,7 +80,7 @@ export class HomemanagerCore {
     if (this.storeError) {
       return 'RELINK_REQUIRED';
     }
-    if (creds?.tokens) {
+    if (creds?.refreshToken && this.refresher.hasValidAccessToken()) {
       return 'ACTIVE';
     }
     return creds?.relinkRequired ? 'RELINK_REQUIRED' : 'UNPAIRED';
@@ -107,7 +106,7 @@ export class HomemanagerCore {
       state: this.getState(),
       serverId: creds?.serverId ?? null,
       apiBaseUrl: this.options.apiBaseUrl,
-      tokenExpiry: creds?.tokens ? getTokenExpiryIso(creds.tokens.accessToken) : null,
+      tokenExpiry: this.refresher.getAccessTokenExpiry(),
       linkedAt: creds?.linkedAt ?? null,
     };
   }

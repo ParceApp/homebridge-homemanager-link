@@ -34,7 +34,7 @@ export class LinkService {
     return this.mutex.runExclusive(async () => {
       let linked = false;
       try {
-        linked = Boolean(this.store.load()?.tokens);
+        linked = Boolean(this.store.load()?.refreshToken);
       } catch {
         // An unreadable credentials file holds no usable tokens; a successful claim replaces it.
       }
@@ -58,8 +58,8 @@ export class LinkService {
         }
 
         const now = new Date().toISOString();
-        this.store.save({ serverId, tokens, linkedAt: now, updatedAt: now });
-        this.refresher.start(tokens.accessToken);
+        this.store.save({ serverId, refreshToken: tokens.refreshToken, linkedAt: now, updatedAt: now });
+        await this.refresher.start(tokens.accessToken);
         this.log.info(`Linked to Homemanager Cloud as server ${serverId}.`);
       } finally {
         this.events.onPairingChange?.(false);
@@ -90,9 +90,9 @@ export class LinkService {
       }
 
       this.refresher.stop();
-      if (creds.tokens) {
+      if (creds.refreshToken) {
         try {
-          await this.apiClient.serverAuthControllerUnlinkServerV1({ refreshToken: creds.tokens.refreshToken });
+          await this.apiClient.serverAuthControllerUnlinkServerV1({ refreshToken: creds.refreshToken });
         } catch (err) {
           this.log.warn(`Could not unlink server, removing local credentials anyway: ${String(err)}`);
         }

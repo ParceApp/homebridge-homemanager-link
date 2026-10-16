@@ -42,7 +42,7 @@ describe('fileStore / CredentialStore', () => {
     const store = new CredentialStore(path.join(dir, 'credentials.json'));
     expect(store.load()).toBeNull();
 
-    const creds = { serverId: 's', tokens: { accessToken: 'a', refreshToken: 'r' }, linkedAt: 'x', updatedAt: 'y' };
+    const creds = { serverId: 's', refreshToken: 'r', linkedAt: 'x', updatedAt: 'y' };
     store.save(creds);
     expect(store.load()).toEqual(creds);
 
