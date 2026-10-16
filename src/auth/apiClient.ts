@@ -16,7 +16,7 @@ export class ApiError extends Error {
     public readonly statusCode: number,
     message: string,
   ) {
-    super(message);
+    super(`(${statusCode}) ${message}`);
     this.name = 'ApiError';
   }
 }
@@ -48,10 +48,10 @@ export class HomemanagerApiClient {
 
   /**
    * Exchanges a registration token for an initial access and refresh token pair.
-   * POST /v1/servers/claim
+   * POST /v1/auth/server/claim
    */
   async claimServer(registrationToken: string): Promise<AuthTokens> {
-    const url = `${this.baseUrl}/servers/claim`;
+    const url = `${this.baseUrl}/auth/server/claim`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -111,11 +111,11 @@ export class HomemanagerApiClient {
   }
 
   /**
-   * Revokes the refresh token on the cloud when unpairing or resetting the plugin.
-   * POST /v1/auth/server/token/revoke
+   * Unlinks a server from the user account using the refresh token.
+   * POST /v1/auth/server/unlink
    */
-  async revokeToken(refreshToken: string): Promise<void> {
-    const url = `${this.baseUrl}/auth/server/token/revoke`;
+  async unlinkServer(refreshToken: string): Promise<void> {
+    const url = `${this.baseUrl}/auth/server/unlink`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -125,9 +125,12 @@ export class HomemanagerApiClient {
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     });
 
-    // Both 200 and 401 (already revoked / invalid) represent success for unlinking
-    if (response.status !== 200 && response.status !== 401) {
-      throw new ApiError(response.status, `Revoke token failed with HTTP ${response.status}`);
+    if (response.status !== 200) {
+      const errorDetail = await response.text().catch(() => '');
+      throw new ApiError(
+        response.status,
+        `Unlink request failed with status ${response.status}: ${errorDetail}`,
+      );
     }
   }
 }

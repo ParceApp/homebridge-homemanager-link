@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomemanagerApiClient } from '../src/auth/apiClient.js';
 import { CredentialStore } from '../src/auth/credentialStore.js';
-import { AsyncMutex } from '../src/auth/mutex.js';
+import { AsyncMutex } from '../src/util/mutex.js';
 import { TokenRefresher } from '../src/auth/tokenRefresher.js';
 import { LinkService } from '../src/link/linkService.js';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
@@ -45,7 +45,7 @@ describe('LinkService', () => {
     expect(creds?.serverId).toBe('srv_from_token');
     expect(creds?.tokens?.refreshToken).toBe('ref_1');
     expect(fetchSpy).toHaveBeenCalledWith(
-      'http://localhost:3003/v1/servers/claim',
+      'http://localhost:3003/v1/auth/server/claim',
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer reg_abc' }) }),
     );
   });
@@ -90,7 +90,7 @@ describe('LinkService', () => {
 
     await service.unlink();
 
-    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3003/v1/auth/server/token/revoke', expect.anything());
+    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3003/v1/auth/server/unlink', expect.anything());
     expect(store.load()).toBeNull();
   });
 

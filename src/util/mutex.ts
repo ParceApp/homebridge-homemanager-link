@@ -1,7 +1,3 @@
-/**
- * Asynchronous mutex lock to strictly serialize token refresh requests
- * and prevent concurrent token rotation leading to token reuse invalidation.
- */
 export class AsyncMutex {
   private locked = false;
   private readonly waitingQueue: Array<() => void> = [];

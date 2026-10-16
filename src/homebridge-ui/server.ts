@@ -18,7 +18,7 @@ class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
     }
     this.linkClient = new LinkClient(storagePath);
 
-    this.onRequest('/status', () => this.linkClient.getStatus());
+    this.onRequest('/status', () => this.relay(() => this.linkClient.getStatus()));
 
     this.onRequest('/claim', async (payload: { registrationToken?: unknown }) => {
       const token = payload?.registrationToken;

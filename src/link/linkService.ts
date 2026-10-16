@@ -1,8 +1,8 @@
 import type { Logging } from 'homebridge';
 import type { HomemanagerApiClient } from '../auth/apiClient.js';
 import type { CredentialStore } from '../auth/credentialStore.js';
-import { getSubject } from '../auth/jwt.js';
-import type { AsyncMutex } from '../auth/mutex.js';
+import { getSubject } from '../util/jwt.js';
+import type { AsyncMutex } from '../util/mutex.js';
 import type { TokenRefresher } from '../auth/tokenRefresher.js';
 import { LinkError } from '../shared/protocol.js';
 
@@ -68,7 +68,7 @@ export class LinkService {
   }
 
   /**
-   * Revokes the refresh token (best effort) and removes local credentials.
+   * Unlinks the server and removes local credentials.
    * Also clears a RELINK_REQUIRED marker.
    */
   unlink(): Promise<void> {
@@ -91,9 +91,9 @@ export class LinkService {
       this.refresher.stop();
       if (creds.tokens) {
         try {
-          await this.apiClient.revokeToken(creds.tokens.refreshToken);
+          await this.apiClient.unlinkServer(creds.tokens.refreshToken);
         } catch (err) {
-          this.log.warn(`Could not revoke cloud token, removing local credentials anyway: ${String(err)}`);
+          this.log.warn(`Could not unlink server, removing local credentials anyway: ${String(err)}`);
         }
       }
 

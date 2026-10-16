@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeJwtPayload, getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso, MAX_TIMER_DELAY_MS } from '../src/auth/jwt.js';
+import { decodeJwtPayload, getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso, MAX_TIMER_DELAY_MS } from '../src/util/jwt.js';
 
 describe('JWT Utilities', () => {
   function makeMockJwt(payload: Record<string, unknown>): string {

@@ -1,115 +1,89 @@
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { STATUS_STALE_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.js';
-import { readJson, writeJsonAtomic } from '../shared/fileStore.js';
-import { resolvePaths, type StoragePaths } from '../shared/paths.js';
-import type { LinkRequest, LinkRequestType, LinkResult, PluginStatus } from '../shared/protocol.js';
-import { LinkError } from '../shared/protocol.js';
+import type net from 'node:net';
+import { LINK_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.js';
+import { connectTo, linkEndpoints, ownedSocket, readFrame } from '../shared/ipc.js';
+import type { LinkRequest, LinkResponse, LinkStatus } from '../shared/protocol.js';
+import { LINK_PROTOCOL_VERSION, LinkError } from '../shared/protocol.js';
 
-export type UiStatus = Omit<PluginStatus, 'pid' | 'heartbeatAt' | 'recentResults'> & { pluginRunning: boolean };
+export type UiStatus = LinkStatus & { pluginRunning: boolean };
 
 export interface LinkClientOptions {
   responseTimeoutMs?: number;
-  pollIntervalMs?: number;
 }
 
-function isAlive(status: PluginStatus): boolean {
-  if (Date.now() - Date.parse(status.heartbeatAt) > STATUS_STALE_MS) {
-    return false;
-  }
-  try {
-    process.kill(status.pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: process exists but belongs to another user
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+const NOT_RUNNING: UiStatus = {
+  state: 'UNPAIRED', serverId: null, apiBaseUrl: '', tokenExpiry: null, linkedAt: null, pluginRunning: false,
+};
 
 /**
- * UI server side of the relay. Never touches credentials or the cloud API; it only
- * writes request files and reads status.json written by the platform.
+ * UI server side of the link. Never touches credentials or the cloud API; it only relays requests
+ * to the platform over the link socket.
  */
 export class LinkClient {
-  private readonly paths: StoragePaths;
+  private readonly storagePath: string;
   private readonly responseTimeoutMs: number;
-  private readonly pollIntervalMs: number;
 
   constructor(storagePath: string, options: LinkClientOptions = {}) {
-    this.paths = resolvePaths(storagePath);
+    this.storagePath = storagePath;
     this.responseTimeoutMs = options.responseTimeoutMs ?? UI_RESPONSE_TIMEOUT_MS;
-    this.pollIntervalMs = options.pollIntervalMs ?? 250;
   }
 
-  getStatus(): UiStatus {
-    const status = this.readStatus();
-    if (!status) {
-      return { state: 'UNPAIRED', serverId: null, apiBaseUrl: '', tokenExpiry: null, linkedAt: null, pluginRunning: false };
+  /** @throws LinkError, except PLUGIN_NOT_RUNNING which is reported as pluginRunning: false */
+  async getStatus(): Promise<UiStatus> {
+    try {
+      return await this.send({ type: 'status' });
+    } catch (err) {
+      if (err instanceof LinkError && err.code === 'PLUGIN_NOT_RUNNING') {
+        return NOT_RUNNING;
+      }
+      throw err;
     }
-    return {
-      state: status.state,
-      serverId: status.serverId,
-      apiBaseUrl: status.apiBaseUrl,
-      tokenExpiry: status.tokenExpiry,
-      linkedAt: status.linkedAt,
-      pluginRunning: isAlive(status),
-    };
   }
 
   /**
-   * Hands a claim/unlink request to the platform and waits for its result.
+   * Hands a claim/unlink request to the platform and returns the resulting status.
    * @throws LinkError
    */
-  async submit(type: LinkRequestType, registrationToken?: string): Promise<UiStatus> {
-    const current = this.readStatus();
-    if (!current || !isAlive(current)) {
-      throw new LinkError('PLUGIN_NOT_RUNNING', 'The Homemanager plugin is not running. Start or restart Homebridge and try again.');
-    }
+  submit(type: 'claim' | 'unlink', registrationToken?: string): Promise<UiStatus> {
+    return this.send(registrationToken === undefined ? { type } : { type, registrationToken });
+  }
 
-    const request: LinkRequest = { id: randomUUID(), type, createdAt: new Date().toISOString() };
-    if (registrationToken !== undefined) {
-      request.registrationToken = registrationToken;
-    }
-    const requestFile = path.join(this.paths.requests, `${request.id}.json`);
-    writeJsonAtomic(requestFile, request);
-
+  private async send(request: Omit<LinkRequest, 'v'>): Promise<UiStatus> {
+    const socket = await this.connect();
     try {
-      const result = await this.waitForResult(request.id);
-      if (!result.ok) {
-        throw new LinkError(result.error?.code ?? 'INTERNAL', result.error?.message ?? 'Request failed');
+      socket.setTimeout(this.responseTimeoutMs, () =>
+        socket.destroy(new LinkError('TIMEOUT', 'The Homemanager plugin did not respond in time.')));
+      const reply = readFrame(socket);
+      socket.write(`${JSON.stringify({ v: LINK_PROTOCOL_VERSION, ...request })}\n`);
+
+      let response: LinkResponse;
+      try {
+        response = JSON.parse(await reply) as LinkResponse;
+      } catch (err) {
+        if (err instanceof LinkError) {
+          throw err;
+        }
+        throw new LinkError('INTERNAL', 'The Homemanager plugin sent an invalid response.');
       }
-      return this.getStatus();
+      if (!response?.ok) {
+        throw new LinkError(response?.error?.code ?? 'INTERNAL', response?.error?.message ?? 'Request failed');
+      }
+      return { ...response.status, pluginRunning: true };
     } finally {
-      // If the platform never picked it up, do not leave the registration token on disk.
-      fs.rmSync(requestFile, { force: true });
+      socket.destroy();
     }
   }
 
-  private readStatus(): PluginStatus | null {
-    const result = readJson<PluginStatus>(this.paths.status);
-    return result.kind === 'ok' ? result.data : null;
+  private async connect(): Promise<net.Socket> {
+    for (const endpoint of linkEndpoints(this.storagePath)) {
+      if (endpoint.shared && !ownedSocket(endpoint.path)) {
+        continue;
+      }
+      try {
+        return await connectTo(endpoint.path, LINK_CONNECT_TIMEOUT_MS);
+      } catch {
+        // Try the next candidate.
+      }
+    }
+    throw new LinkError('PLUGIN_NOT_RUNNING', 'The Homemanager plugin is not running. Start or restart Homebridge and try again.');
   }
-
-  /**
-   * Polls status.json for the request's result. Polling (rather than fs.watch) keeps this
-   * short-lived wait simple and immune to dropped or coalesced file system events.
-   */
-  private waitForResult(requestId: string): Promise<LinkResult> {
-    return new Promise((resolve, reject) => {
-      const deadline = Date.now() + this.responseTimeoutMs;
-      const check = () => {
-        const result = this.readStatus()?.recentResults?.find((r) => r.requestId === requestId);
-        if (result) {
-          resolve(result);
-        } else if (Date.now() >= deadline) {
-          reject(new LinkError('TIMEOUT', 'The Homemanager plugin did not respond in time.'));
-        } else {
-          setTimeout(check, this.pollIntervalMs);
-        }
-      };
-      check();
-    });
-  }
-
 }

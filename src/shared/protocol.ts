@@ -1,9 +1,9 @@
 /**
  * Types shared between the platform process and the plugin UI server.
- * The two processes only communicate through the files described in paths.ts.
+ * The two processes only communicate over the local socket described in ipc.ts.
  */
 
-/** PAIRING and REFRESHING are in-memory only; they appear in status.json but never in credentials.json. */
+/** PAIRING and REFRESHING are in-memory only; they are reported to the UI but never stored in credentials.json. */
 export type AuthState = 'UNPAIRED' | 'PAIRING' | 'ACTIVE' | 'REFRESHING' | 'RELINK_REQUIRED';
 
 export type LinkErrorCode =
@@ -25,32 +25,29 @@ export class LinkError extends Error {
   }
 }
 
-export type LinkRequestType = 'claim' | 'unlink';
+/** Bumped on any incompatible message change; the UI server and platform can run different plugin builds until a restart. */
+export const LINK_PROTOCOL_VERSION = 1;
+
+export type LinkRequestType = 'status' | 'claim' | 'unlink';
 
 export interface LinkRequest {
-  id: string;
+  v: number;
   type: LinkRequestType;
   registrationToken?: string;
-  createdAt: string;
 }
 
-export interface LinkResult {
-  requestId: string;
-  ok: boolean;
-  error?: { code: LinkErrorCode; message: string };
-}
-
-export interface PluginStatus {
+/** Public link state. Never contains tokens. */
+export interface LinkStatus {
   state: AuthState;
   serverId: string | null;
   apiBaseUrl: string;
   tokenExpiry: string | null;
   linkedAt: string | null;
-  pid: number;
-  heartbeatAt: string;
-  /** Results of the most recent link requests, newest last (several UI sessions may be waiting). */
-  recentResults: LinkResult[];
 }
+
+export type LinkResponse =
+  | { ok: true; status: LinkStatus }
+  | { ok: false; error: { code: LinkErrorCode; message: string } };
 
 export interface AuthTokens {
   accessToken: string;

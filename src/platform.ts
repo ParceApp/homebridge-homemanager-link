@@ -34,7 +34,7 @@ export class HomemanagerPlatform implements DynamicPlatformPlugin {
         this.cachedAccessories.clear();
       }
 
-      this.core?.start();
+      void this.core?.start();
     });
 
     this.api.on('shutdown', () => {

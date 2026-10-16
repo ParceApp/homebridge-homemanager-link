@@ -14,27 +14,21 @@ export const PLUGIN_NAME = 'homebridge-homemanager-link';
 export const DEFAULT_API_BASE_URL = 'https://api.homemanager-app.de/v1';
 
 /**
- * Directory (inside the Homebridge storage path) holding credentials, status and pending link requests.
+ * Directory (inside the Homebridge storage path) holding credentials and the link socket.
  */
 export const STORAGE_DIR_NAME = 'homemanager';
 
 /** Timeout for every request to the Homemanager Cloud API. */
 export const HTTP_TIMEOUT_MS = 15_000;
 
-/** Link requests older than this are discarded unprocessed so registration tokens never linger on disk. */
-export const REQUEST_TTL_MS = 2 * 60_000;
-
 /**
- * How long the UI server waits for the platform to answer a link request. Worst case: request pickup
- * by polling (POLL_INTERVAL_MS) + waiting for an in-flight refresh + the claim itself (2 x HTTP_TIMEOUT_MS).
+ * How long the UI server waits for the platform to answer a link request. Worst case: waiting for an
+ * in-flight refresh + the claim itself (2 x HTTP_TIMEOUT_MS).
  */
-export const UI_RESPONSE_TIMEOUT_MS = 40_000;
+export const UI_RESPONSE_TIMEOUT_MS = 35_000;
 
-/** Interval at which the platform refreshes the heartbeat in status.json. */
-export const STATUS_HEARTBEAT_MS = 30_000;
+/** A platform that does not accept the UI server's connection within this time is treated as not running. */
+export const LINK_CONNECT_TIMEOUT_MS = 1_000;
 
-/** A status.json heartbeat older than this means the platform is not running. */
-export const STATUS_STALE_MS = 90_000;
-
-/** Fallback polling interval for environments where fs.watch is unreliable (Docker volumes, network shares). */
-export const POLL_INTERVAL_MS = 5_000;
+/** Largest message either side of the link socket accepts. */
+export const LINK_FRAME_BYTES = 64 * 1024;
