@@ -1,5 +1,4 @@
 import { ISessionWorker } from '../sessionWorker.js';
-import type { LinkService } from '../../services/link/linkService.js';
 import { API, Logging } from 'homebridge';
 import { PlatformMetrics } from './platformMetrics.js';
 import { UixPlatformMetrics } from './uixPlatformMetrics.js';
@@ -20,7 +19,6 @@ export class MetricsWorker implements ISessionWorker {
 
   constructor(
     private readonly _apiService: ApiService,
-    private readonly _linkService: LinkService,
     private readonly _hbApi: API,
     private readonly _platformUi: PlatformUi | undefined,
     private readonly _log: Logging,
@@ -64,7 +62,7 @@ export class MetricsWorker implements ISessionWorker {
     let delayMs: number;
 
     try {
-      const config = this._config ?? await this._apiService.getMetricsConfig(await this._linkService.getAccessToken());
+      const config = this._config ?? await this._apiService.getMetricsConfig();
       if (session !== this._session) {
         return;
       }
@@ -96,7 +94,7 @@ export class MetricsWorker implements ISessionWorker {
       systemInfo = await this._platformMetrics.systemInfo;
     }
 
-    const res = await this._apiService.reportMetrics(await this._linkService.getAccessToken(), {
+    const res = await this._apiService.reportMetrics({
       systemInfo,
     });
 

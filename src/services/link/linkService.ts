@@ -110,6 +110,19 @@ export class LinkService {
   }
 
   /**
+   * Rotates because the cloud rejected `token`. If a Rotation already replaced it (concurrent 401s), returns the
+   * current token instead, so one rejection never spends more than one refresh token.
+   * @throws like getAccessToken().
+   */
+  async rotateRejectedToken(token: string): Promise<string> {
+    if (this.accessToken === token) {
+      this.log.debug('Cloud API rejected the access token; rotating.');
+      this.accessToken = null;
+    }
+    return this.getAccessToken();
+  }
+
+  /**
    * Exchanges a Registration token for a server token pair. Nothing is persisted unless the Claim fully succeeds.
    * @throws LinkError
    */

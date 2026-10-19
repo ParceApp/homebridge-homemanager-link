@@ -3,7 +3,6 @@ import type { API, Logging } from 'homebridge';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import { UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
 import type { ApiService } from '../src/services/api/apiService.js';
-import type { LinkService } from '../src/services/link/linkService.js';
 import { RETRY_INITIAL_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 
@@ -22,10 +21,9 @@ describe('MetricsWorker', () => {
       reportMetrics: vi.fn().mockResolvedValue(CONFIG),
     };
     log = makeLog();
-    const link = { getAccessToken: vi.fn().mockResolvedValue('token') } as unknown as LinkService;
     // The constructor is private; only the instanceof check matters here.
     const ui = Object.create(UixPlatformUi.prototype) as UixPlatformUi;
-    worker = new MetricsWorker(api as unknown as ApiService, link, {} as API, ui, log);
+    worker = new MetricsWorker(api as unknown as ApiService, {} as API, ui, log);
   });
 
   afterEach(async () => {

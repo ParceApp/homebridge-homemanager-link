@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePlatformUi, type PlatformUi } from '../src/platformUi/platformUi.js';
 import { decodeJwtPayload } from '../src/util/jwt.js';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import type { HmCloudApiClient } from '../src/api/api.js';
-import type { LinkService } from '../src/services/link/linkService.js';
+import type { ApiService } from '../src/services/api/apiService.js';
 import type { API } from 'homebridge';
 import { makeLog, makeTempDir } from './helpers/index.js';
 
@@ -88,19 +87,19 @@ describe('UixPlatformUi', () => {
 
 describe('MetricsWorker platform support', () => {
   const makeWorker = (platformUi: PlatformUi | undefined) => {
-    const apiClient = { serversMeControllerGetMetricsConfigV1: vi.fn() } as unknown as HmCloudApiClient;
+    const apiService = { getMetricsConfig: vi.fn() } as unknown as ApiService;
     const log = makeLog();
-    const worker = new MetricsWorker(apiClient, {} as LinkService, {} as API, platformUi, log);
-    return { worker, apiClient, log };
+    const worker = new MetricsWorker(apiService, {} as API, platformUi, log);
+    return { worker, apiService, log };
   };
 
   it.each([
     ['no UI', undefined],
     ['an unsupported platform', { kind: 'HO', endpoint: { baseUrl: '', rejectUnauthorized: true }, getServiceToken: vi.fn() }],
   ] as const)('warns and sends nothing with %s', async (_, platformUi) => {
-    const { worker, apiClient, log } = makeWorker(platformUi as PlatformUi | undefined);
+    const { worker, apiService, log } = makeWorker(platformUi as PlatformUi | undefined);
     await worker.start();
     expect(log.warn).toHaveBeenCalledOnce();
-    expect(apiClient.serversMeControllerGetMetricsConfigV1).not.toHaveBeenCalled();
+    expect(apiService.getMetricsConfig).not.toHaveBeenCalled();
   });
 });

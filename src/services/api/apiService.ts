@@ -1,11 +1,20 @@
 import { getHomemanagerCloudAPI, POSTServerMetricsRequestDto } from './_gen/homemanagerCloudAPI.js';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, AxiosResponse, isAxiosError } from 'axios';
 import { HTTP_TIMEOUT_MS } from '../../settings.js';
 
 type HmCloudApi = ReturnType<typeof getHomemanagerCloudAPI>;
+type AuthHeaders = { Authorization: string };
+
+/** Source of the server access token for authenticated requests (LinkService). */
+export type AccessTokenProvider = {
+  getAccessToken(): Promise<string>;
+  /** The cloud rejected this token; rotates and returns a fresh one (or the current one if already replaced). */
+  rotateRejectedToken(token: string): Promise<string>;
+};
 
 export class ApiService {
   private readonly _apiClient: HmCloudApi;
+  private _tokens?: AccessTokenProvider;
 
   constructor(options: ({ baseUrl: string } | { axiosInstance: AxiosInstance })) {
     if ('axiosInstance' in options) {
@@ -36,22 +45,39 @@ export class ApiService {
     )).data;
   }
 
-  async getMetricsConfig(accessToken: string) {
-    return (await this._apiClient.serversMeControllerGetMetricsConfigV1({
-      headers: this._buildAuthHeaders(accessToken),
-    })).data;
+  /** Set after construction, since the provider (LinkService) itself depends on this ApiService. */
+  useAccessTokenProvider(provider: AccessTokenProvider): void {
+    this._tokens = provider;
   }
 
-  async reportMetrics(accessToken: string, metrics: POSTServerMetricsRequestDto) {
-    return (await this._apiClient.serversMeControllerReportMetricsV1(
-      metrics,
-      {
-        headers: this._buildAuthHeaders(accessToken),
-      },
-    )).data;
+  getMetricsConfig() {
+    return this._authed((headers) => this._apiClient.serversMeControllerGetMetricsConfigV1({ headers }));
   }
 
-  private _buildAuthHeaders(apiKey: string) {
+  reportMetrics(metrics: POSTServerMetricsRequestDto) {
+    return this._authed((headers) => this._apiClient.serversMeControllerReportMetricsV1(metrics, { headers }));
+  }
+
+  /**
+   * Sends a request with the server access token. On 401 the token is rotated and the request retried once
+   * with the fresh one; a second 401 is thrown, since only a rejected Rotation means Relink required.
+   */
+  private async _authed<T>(call: (headers: AuthHeaders) => Promise<AxiosResponse<T>>): Promise<T> {
+    if (!this._tokens) {
+      throw new Error('ApiService has no access token provider.');
+    }
+    const token = await this._tokens.getAccessToken();
+    try {
+      return (await call(this._buildAuthHeaders(token))).data;
+    } catch (err) {
+      if (!isAxiosError(err) || err.response?.status !== 401) {
+        throw err;
+      }
+      return (await call(this._buildAuthHeaders(await this._tokens.rotateRejectedToken(token)))).data;
+    }
+  }
+
+  private _buildAuthHeaders(apiKey: string): AuthHeaders {
     return {
       Authorization: `Bearer ${apiKey}`,
     };

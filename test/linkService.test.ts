@@ -212,6 +212,24 @@ describe('LinkService', () => {
       await expect(link.getAccessToken()).rejects.toThrow('Not linked');
     });
 
+    it('rotates once when the cloud rejects the current access token', async () => {
+      const first = makeAccessToken('srv_1', 900);
+      const second = makeAccessToken('srv_1', 901);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(jsonResponse({ accessToken: first, refreshToken: 'ref_new' }))
+        .mockResolvedValueOnce(jsonResponse({ accessToken: second, refreshToken: 'ref_newer' }));
+      link.start();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await link.rotateRejectedToken('already_replaced')).toBe(first);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      // Concurrent 401s for the same token share one Rotation.
+      expect(await Promise.all([link.rotateRejectedToken(first), link.rotateRejectedToken(first)])).toEqual([second, second]);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(readCreds().refreshToken).toBe('ref_newer');
+    });
+
     it('keeps tokens and retries with backoff on transient failures', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch')
         .mockRejectedValueOnce(new TypeError('network down'))
