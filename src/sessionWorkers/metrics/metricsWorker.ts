@@ -1,12 +1,12 @@
 import { ISessionWorker } from '../sessionWorker.js';
-import { buildAuthHeaders, HmCloudApiClient } from '../../api/api.js';
 import type { LinkService } from '../../services/link/linkService.js';
-import { GETServerMetricsConfigDto, ServerSystemInfoDto } from '../../api/_gen/homemanagerCloudAPI.js';
 import { API, Logging } from 'homebridge';
 import { PlatformMetrics } from './platformMetrics.js';
 import { UixPlatformMetrics } from './uixPlatformMetrics.js';
 import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
+import { GETServerMetricsConfigDto, ServerSystemInfoDto } from '../../services/api/_gen/homemanagerCloudAPI.js';
+import { ApiService } from '../../services/api/apiService.js';
 
 export class MetricsWorker implements ISessionWorker {
   private _config?: GETServerMetricsConfigDto;
@@ -15,8 +15,8 @@ export class MetricsWorker implements ISessionWorker {
 
   // TODO: error handling + backoff if the metrics reporting fails (e.g. network error, server error, etc.)
   constructor(
-    private readonly _apiClient: HmCloudApiClient,
-    private readonly _linkService: Pick<LinkService, 'getAccessToken'>,
+    private readonly _apiService: ApiService,
+    private readonly _linkService: LinkService,
     private readonly _hbApi: API,
     private readonly _platformUi: PlatformUi | undefined,
     private readonly _log: Logging,
@@ -36,10 +36,7 @@ export class MetricsWorker implements ISessionWorker {
     }
 
     if (!this._config) {
-      const res = await this._apiClient.serversMeControllerGetMetricsConfigV1({
-        headers: buildAuthHeaders(await this._linkService.getAccessToken()),
-      });
-      this._config = res.data;
+      this._config = await this._apiService.getMetricsConfig(await this._linkService.getAccessToken());
     }
 
     await this._sendMetrics();
@@ -75,11 +72,8 @@ export class MetricsWorker implements ISessionWorker {
       systemInfo = await this._platformMetrics.systemInfo;
     }
 
-    const res = await this._apiClient.serversMeControllerReportMetricsV1({
+    this._config = await this._apiService.reportMetrics(await this._linkService.getAccessToken(),{
       systemInfo,
-    }, { headers: buildAuthHeaders(await this._linkService.getAccessToken()) });
-    this._config = res.data;
-
-    console.log(res.data);
+    });
   }
 }

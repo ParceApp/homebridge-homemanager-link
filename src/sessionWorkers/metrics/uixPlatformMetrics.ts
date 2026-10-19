@@ -1,8 +1,8 @@
 import { PlatformMetrics } from './platformMetrics.js';
-import { ServerSystemInfoDto, ServerSystemInfoDtoOsType } from '../../api/_gen/homemanagerCloudAPI.js';
 import { platform } from 'node:os';
 import { pathExists } from 'fs-extra/esm';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
+import { ServerSystemInfoDto, ServerSystemInfoDtoOsType } from '../../services/api/_gen/homemanagerCloudAPI.js';
 
 export class UixPlatformMetrics extends PlatformMetrics {
   private _systemInfo?: ServerSystemInfoDto;

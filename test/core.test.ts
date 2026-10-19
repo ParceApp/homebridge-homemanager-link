@@ -10,7 +10,7 @@ describe('HomemanagerCore session workers', () => {
 
   beforeEach(() => {
     dir = makeTempDir();
-    core = new HomemanagerCore({ storagePath: dir, apiBaseUrl: 'http://localhost:3003', log: makeLog() });
+    core = new HomemanagerCore({ storagePath: dir, apiBaseUrl: 'http://localhost:3003', log: makeLog(), api: {} });
   });
 
   afterEach(() => {
@@ -22,16 +22,16 @@ describe('HomemanagerCore session workers', () => {
     const start = vi.spyOn(MetricsWorker.prototype, 'start').mockResolvedValue();
     const stop = vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
     // eslint-disable-next-line dot-notation -- bracket access is how TS allows reaching a private member
-    const api = core['apiClient'];
+    const api = core['_apiService'];
     const tokens = { accessToken: makeAccessToken(), refreshToken: 'ref_1' };
-    vi.spyOn(api, 'serverAuthControllerClaimServerV1').mockResolvedValue({ data: { tokens } } as never);
-    vi.spyOn(api, 'serverAuthControllerUnlinkServerV1').mockResolvedValue({} as never);
+    vi.spyOn(api, 'claimServer').mockResolvedValue({ tokens } as never);
+    vi.spyOn(api, 'unlinkServer').mockResolvedValue({} as never);
 
-    core.linkService.start();
-    await core.linkService.claim('reg_abc');
+    core._linkService.start();
+    await core._linkService.claim('reg_abc');
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
 
-    await core.linkService.unlink();
+    await core._linkService.unlink();
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
     expect(start).toHaveBeenCalledTimes(1);
   });

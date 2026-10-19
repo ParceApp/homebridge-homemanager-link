@@ -1,11 +1,11 @@
 import type { Logging } from 'homebridge';
 import { isAxiosError } from 'axios';
-import { buildAuthHeaders, type HmCloudApiClient } from '../../api/api.js';
 import { readJson, removeFile, writeJsonAtomic } from '../../shared/fileStore.js';
 import { resolvePaths } from '../../shared/paths.js';
 import { LinkError, type AuthTokens, type LinkStatus } from '../../shared/ipc/protocol.js';
 import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.js';
 import { AsyncMutex } from '../../util/mutex.js';
+import { ApiService } from '../api/apiService.js';
 
 const INITIAL_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 10 * 60_000;
@@ -52,7 +52,7 @@ export class LinkService {
   private unsaved: AuthTokens | null = null;
 
   constructor(
-    private readonly apiClient: HmCloudApiClient,
+    private readonly apiService: ApiService,
     storagePath: string,
     private readonly log: Logging,
     private readonly events: LinkServiceEvents = {},
@@ -123,8 +123,8 @@ export class LinkService {
       try {
         let tokens;
         try {
-          const res = await this.apiClient.serverAuthControllerClaimServerV1({ headers: buildAuthHeaders(registrationToken) });
-          tokens = res.data.tokens;
+          const res = await this.apiService.claimServer(registrationToken);
+          tokens = res.tokens;
         } catch (err) {
           throw new LinkError('CLAIM_FAILED', `Claim failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -162,7 +162,7 @@ export class LinkService {
       const refreshToken = this.creds?.refreshToken;
       if (refreshToken) {
         try {
-          await this.apiClient.serverAuthControllerUnlinkServerV1({ refreshToken });
+          await this.apiService.unlinkServer(refreshToken);
         } catch (err) {
           this.log.warn(`Could not unlink server, removing local credentials anyway: ${String(err)}`);
         }
@@ -238,7 +238,7 @@ export class LinkService {
 
     try {
       this.log.debug('Refreshing cloud API access token...');
-      const tokens = this.unsaved ?? (await this.apiClient.serverAuthControllerRefreshTokenV1({ refreshToken: creds.refreshToken })).data;
+      const tokens = this.unsaved ?? (await this.apiService.refreshToken(creds.refreshToken));
       this.unsaved = tokens;
       this.save({ ...creds, refreshToken: tokens.refreshToken, updatedAt: new Date().toISOString() });
       this.unsaved = null;

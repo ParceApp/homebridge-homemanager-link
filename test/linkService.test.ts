@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
-import { createHmCloudApiClient } from '../src/api/api.js';
 import { LinkService } from '../src/services/link/linkService.js';
 import { resolvePaths } from '../src/shared/paths.js';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
+import { ApiService } from '../src/services/api/apiService.js';
 
 describe('LinkService', () => {
   let dir: string;
@@ -36,8 +36,8 @@ describe('LinkService', () => {
   beforeEach(() => {
     dir = makeTempDir();
     credentialsPath = resolvePaths(dir).credentials;
-    const apiClient = createHmCloudApiClient(axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }));
-    link = new LinkService(apiClient, dir, makeLog(), { onLinkedChange });
+    const api = new ApiService({ axiosInstance: axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }) });
+    link = new LinkService(api, dir, makeLog(), { onLinkedChange });
   });
 
   afterEach(() => {

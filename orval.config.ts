@@ -11,8 +11,7 @@ export default defineConfig({
     },
     output: {
       client: 'axios',
-
-      target: 'src/api/_gen',
+      target: 'src/services/api/_gen',
     },
   },
 });

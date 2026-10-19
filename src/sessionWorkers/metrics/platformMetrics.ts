@@ -1,4 +1,4 @@
-import { ServerSystemInfoDto } from '../../api/_gen/homemanagerCloudAPI.js';
+import { ServerSystemInfoDto } from '../../services/api/_gen/homemanagerCloudAPI.js';
 
 export abstract class PlatformMetrics {
   // @ts-expect-error This is an abstract class, so we don't need to implement this method here
