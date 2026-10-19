@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import type { Logging } from 'homebridge';
-import { LINK_CONNECT_TIMEOUT_MS } from '../settings.js';
-import { connectTo, LINK_SOCKET_MODE, linkEndpoints, ownedSocket, readFrame, type LinkEndpoint } from '../shared/ipc.js';
-import type { LinkRequest, LinkResponse, LinkStatus } from '../shared/protocol.js';
-import { LINK_PROTOCOL_VERSION, LinkError } from '../shared/protocol.js';
-import type { LinkService } from './linkService.js';
+import { IPC_CONNECT_TIMEOUT_MS } from '../../settings.js';
+import { connectTo, IPC_SOCKET_MODE, ipcEndpoints, ownedSocket, readFrame, type IpcEndpoint } from '../../shared/ipc/socket.js';
+import type { IpcRequest, IpcResponse } from '../../shared/ipc/protocol.js';
+import { IPC_PROTOCOL_VERSION, LinkError } from '../../shared/ipc/protocol.js';
+import type { LinkService } from '../link/linkService.js';
 
 /** A connected client must deliver its request within this time. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
@@ -21,29 +21,30 @@ function listenOn(server: net.Server, socketPath: string): Promise<void> {
 }
 
 /**
- * Platform side of the UI link: serves claim/unlink/status requests from the plugin UI server over a
+ * Platform side of the IPC channel: serves claim/unlink/status requests from the plugin UI server over a
  * local socket (named pipe on Windows). One request per connection. Never sends tokens.
  */
-export class LinkServer {
+export class IpcService {
   private server: net.Server | null = null;
-  private endpoint: LinkEndpoint | null = null;
+  private endpoint: IpcEndpoint | null = null;
 
   constructor(
     private readonly storagePath: string,
     private readonly linkService: LinkService,
-    private readonly snapshot: () => LinkStatus,
+    /** Reported to the UI alongside the Link status. */
+    private readonly apiBaseUrl: string,
     private readonly log: Logging,
   ) {}
 
   /** Never rejects: without a socket the plugin still works, only the settings UI reports it as not running. */
   async start(): Promise<void> {
-    for (const endpoint of linkEndpoints(this.storagePath)) {
+    for (const endpoint of ipcEndpoints(this.storagePath)) {
       const server = net.createServer((socket) => this.serve(socket));
       try {
         if (!(await this.listen(server, endpoint))) {
           return;
         }
-        server.on('error', (err) => this.log.debug(`Link socket error: ${String(err)}`));
+        server.on('error', (err) => this.log.debug(`IPC socket error: ${String(err)}`));
         server.unref();
         this.server = server;
         this.endpoint = endpoint;
@@ -51,10 +52,10 @@ export class LinkServer {
         return;
       } catch (err) {
         server.close();
-        this.log.debug(`Cannot serve the link socket at ${endpoint.path}: ${String(err)}`);
+        this.log.debug(`Cannot serve the IPC socket at ${endpoint.path}: ${String(err)}`);
       }
     }
-    this.log.error('Could not open the link socket; linking from the plugin settings will not be possible.');
+    this.log.error('Could not open the IPC socket; linking from the plugin settings will not be possible.');
   }
 
   stop(): void {
@@ -67,7 +68,7 @@ export class LinkServer {
   }
 
   /** Resolves false if another live process already serves this storage path. */
-  private async listen(server: net.Server, endpoint: LinkEndpoint): Promise<boolean> {
+  private async listen(server: net.Server, endpoint: IpcEndpoint): Promise<boolean> {
     try {
       await listenOn(server, endpoint.path);
     } catch (err) {
@@ -86,14 +87,14 @@ export class LinkServer {
       await listenOn(server, endpoint.path);
     }
     if (!endpoint.pipe) {
-      fs.chmodSync(endpoint.path, LINK_SOCKET_MODE);
+      fs.chmodSync(endpoint.path, IPC_SOCKET_MODE);
     }
     return true;
   }
 
-  private async isServed(endpoint: LinkEndpoint): Promise<boolean> {
+  private async isServed(endpoint: IpcEndpoint): Promise<boolean> {
     try {
-      (await connectTo(endpoint.path, LINK_CONNECT_TIMEOUT_MS)).destroy();
+      (await connectTo(endpoint.path, IPC_CONNECT_TIMEOUT_MS)).destroy();
       return true;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
@@ -117,14 +118,14 @@ export class LinkServer {
       ).catch(() => socket.destroy());
   }
 
-  private async handle(frame: string): Promise<LinkResponse> {
-    let request: Partial<LinkRequest> | null;
+  private async handle(frame: string): Promise<IpcResponse> {
+    let request: Partial<IpcRequest> | null;
     try {
-      request = JSON.parse(frame) as Partial<LinkRequest> | null;
+      request = JSON.parse(frame) as Partial<IpcRequest> | null;
     } catch {
-      return { ok: false, error: { code: 'INVALID_REQUEST', message: 'Malformed link request' } };
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: 'Malformed IPC request' } };
     }
-    if (request?.v !== LINK_PROTOCOL_VERSION) {
+    if (request?.v !== IPC_PROTOCOL_VERSION) {
       return {
         ok: false,
         error: { code: 'INVALID_REQUEST', message: 'Plugin and settings UI versions differ. Restart Homebridge and reload this page.' },
@@ -142,14 +143,14 @@ export class LinkServer {
         await this.linkService.unlink();
       } else if (request.type !== 'status') {
         // noinspection ExceptionCaughtLocallyJS
-        throw new LinkError('INVALID_REQUEST', 'Unknown link request type');
+        throw new LinkError('INVALID_REQUEST', 'Unknown IPC request type');
       }
-      return { ok: true, status: this.snapshot() };
+      return { ok: true, status: { ...this.linkService.status(), apiBaseUrl: this.apiBaseUrl } };
     } catch (err) {
       const error = err instanceof LinkError
         ? { code: err.code, message: err.message }
         : { code: 'INTERNAL' as const, message: err instanceof Error ? err.message : String(err) };
-      this.log.error(`Link request (${String(request.type)}) failed: ${error.message}`);
+      this.log.error(`IPC request (${String(request.type)}) failed: ${error.message}`);
       return { ok: false, error };
     }
   }

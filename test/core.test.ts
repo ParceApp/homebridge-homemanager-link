@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomemanagerCore } from '../src/core.js';
-import { MetricsWorker } from '../src/workers/metrics/metricsWorker.js';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
 
-describe('HomemanagerCore workers', () => {
+describe('HomemanagerCore session workers', () => {
   let dir: string;
   let core: HomemanagerCore;
 
@@ -18,7 +18,7 @@ describe('HomemanagerCore workers', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('starts workers once on link and stops them on unlink', async () => {
+  it('starts session workers once on link and stops them on unlink', async () => {
     const start = vi.spyOn(MetricsWorker.prototype, 'start').mockResolvedValue();
     const stop = vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
     // eslint-disable-next-line dot-notation -- bracket access is how TS allows reaching a private member
@@ -27,6 +27,7 @@ describe('HomemanagerCore workers', () => {
     vi.spyOn(api, 'serverAuthControllerClaimServerV1').mockResolvedValue({ data: { tokens } } as never);
     vi.spyOn(api, 'serverAuthControllerUnlinkServerV1').mockResolvedValue({} as never);
 
+    core.linkService.start();
     await core.linkService.claim('reg_abc');
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
 

@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CredentialStore, CredentialStoreError } from '../src/auth/credentialStore.js';
 import { readJson, writeJsonAtomic } from '../src/shared/fileStore.js';
 import { makeTempDir } from './helpers/index.js';
 
-describe('fileStore / CredentialStore', () => {
+describe('fileStore', () => {
   let dir: string;
 
   beforeEach(() => {
@@ -36,20 +35,5 @@ describe('fileStore / CredentialStore', () => {
       expect(fs.statSync(file).mode & 0o777).toBe(0o600);
       expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
     }
-  });
-
-  it('CredentialStore returns null when missing and throws on corrupt files', () => {
-    const store = new CredentialStore(path.join(dir, 'credentials.json'));
-    expect(store.load()).toBeNull();
-
-    const creds = { serverId: 's', refreshToken: 'r', linkedAt: 'x', updatedAt: 'y' };
-    store.save(creds);
-    expect(store.load()).toEqual(creds);
-
-    fs.writeFileSync(store.getFilePath(), 'garbage');
-    expect(() => store.load()).toThrow(CredentialStoreError);
-
-    store.clear();
-    expect(store.load()).toBeNull();
   });
 });

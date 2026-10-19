@@ -1,26 +1,140 @@
-import { describe, expect, it } from 'vitest';
-import { linkEndpoints } from '../src/shared/ipc.js';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HomemanagerCore } from '../src/core.js';
+import { IpcClient } from '../src/homebridge-ui/ipcClient.js';
+import { connectTo, ipcEndpoints, readFrame } from '../src/shared/ipc/socket.js';
+import { resolvePaths } from '../src/shared/paths.js';
+import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
+import axios from 'axios';
 
-describe('linkEndpoints', () => {
-  it('uses a single named pipe scoped by the storage path on Windows', () => {
-    const [a, ...rest] = linkEndpoints('C:\\hb', 'win32', 'C:\\tmp');
-    expect(rest).toEqual([]);
-    expect(a).toMatchObject({ pipe: true, shared: false });
-    expect(a.path).toMatch(/^\\\\\.\\pipe\\homemanager-[0-9a-f]{16}$/);
-    expect(linkEndpoints('C:\\other', 'win32')[0].path).not.toBe(a.path);
+axios.defaults.adapter = 'fetch';
+
+async function rawRequest(storagePath: string, payload: string): Promise<unknown> {
+  const socket = await connectTo(ipcEndpoints(storagePath)[0].path, 1_000);
+  const reply = readFrame(socket);
+  socket.write(payload);
+  try {
+    return JSON.parse(await reply);
+  } finally {
+    socket.destroy();
+  }
+}
+
+describe('IPC (IpcClient <-> IpcService)', () => {
+  let storagePath: string;
+  let core: HomemanagerCore;
+  let client: IpcClient;
+
+  beforeEach(() => {
+    storagePath = makeTempDir();
+    core = new HomemanagerCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
+    client = new IpcClient(storagePath, { responseTimeoutMs: 3_000 });
   });
 
-  it('prefers the storage directory and falls back to the temp directory', () => {
-    expect(linkEndpoints('/var/lib/homebridge', 'linux', '/tmp')).toEqual([
-      { path: '/var/lib/homebridge/homemanager/link.sock', pipe: false, shared: false },
-      { path: expect.stringMatching(/^\/tmp\/homemanager-[0-9a-f]{16}\.sock$/), pipe: false, shared: true },
-    ]);
+  afterEach(() => {
+    core.stop();
+    vi.restoreAllMocks();
+    fs.rmSync(storagePath, { recursive: true, force: true });
   });
 
-  it('skips the storage directory when the path exceeds sun_path', () => {
-    // 'homemanager/link.sock' plus '/' is 22 bytes; with the NUL, 81 + 22 + 1 = 104 still fits on macOS.
-    expect(linkEndpoints(`/${'a'.repeat(80)}`, 'darwin', '/tmp')).toHaveLength(2);
-    expect(linkEndpoints(`/${'a'.repeat(81)}`, 'darwin', '/tmp')).toHaveLength(1);
-    expect(linkEndpoints(`/${'a'.repeat(81)}`, 'linux', '/tmp')).toHaveLength(2);
+  it('reports PLUGIN_NOT_RUNNING when the platform never started', async () => {
+    expect((await client.getStatus()).pluginRunning).toBe(false);
+    await expect(client.submit('claim', 'reg')).rejects.toMatchObject({ code: 'PLUGIN_NOT_RUNNING' });
+  });
+
+  it('reports PLUGIN_NOT_RUNNING after the platform stopped and removes the socket', async () => {
+    await core.start();
+    const socketPath = ipcEndpoints(storagePath)[0].path;
+    expect(fs.statSync(socketPath).mode & 0o777).toBe(0o600);
+    core.stop();
+
+    expect(fs.existsSync(socketPath)).toBe(false);
+    expect((await client.getStatus()).pluginRunning).toBe(false);
+  });
+
+  it('claims and unlinks end to end', async () => {
+    await core.start();
+    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_e2e'), refreshToken: 'ref' } }, 201),
+    );
+    const linked = await client.submit('claim', 'reg_abc');
+    expect(linked).toMatchObject({ state: 'ACTIVE', serverId: 'srv_e2e', pluginRunning: true });
+    expect(JSON.stringify(linked)).not.toContain('ref');
+    expect(fs.readdirSync(resolvePaths(storagePath).dir).sort()).toEqual(['credentials.json', 'ipc.sock']);
+
+    await expect(client.submit('claim', 'reg_again')).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 200));
+    const unlinked = await client.submit('unlink');
+    expect(unlinked).toMatchObject({ state: 'UNPAIRED', serverId: null });
+  });
+
+  it('shows an unreadable credentials file as RELINK_REQUIRED and lets a claim replace it', async () => {
+    const paths = resolvePaths(storagePath);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    fs.writeFileSync(paths.credentials, 'garbage');
+    await core.start();
+    expect((await client.getStatus()).state).toBe('RELINK_REQUIRED');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_fixed'), refreshToken: 'ref' } }, 201),
+    );
+    expect(await client.submit('claim', 'reg')).toMatchObject({ state: 'ACTIVE', serverId: 'srv_fixed' });
+  });
+
+  it('rejects malformed requests without executing them', async () => {
+    await core.start();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    for (const payload of ['not json\n', 'null\n', '{"type":"claim","registrationToken":"reg"}\n',
+      '{"v":1,"type":"claim"}\n', '{"v":1,"type":"claim","registrationToken":"  "}\n', '{"v":1,"type":"nope"}\n']) {
+      expect(await rawRequest(storagePath, payload)).toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('closes the connection on an oversized frame', async () => {
+    await core.start();
+    await expect(rawRequest(storagePath, 'x'.repeat(70 * 1024))).rejects.toThrow();
+    expect((await client.getStatus()).pluginRunning).toBe(true);
+  });
+
+  it('reclaims a stale socket left by a crashed process', async () => {
+    const socketPath = ipcEndpoints(storagePath)[0].path;
+    fs.mkdirSync(path.dirname(socketPath), { recursive: true });
+    // A process killed while listening leaves the socket file behind with nobody accepting on it.
+    spawnSync(process.execPath, ['-e',
+      `require('net').createServer().listen(${JSON.stringify(socketPath)}, () => process.kill(process.pid, 'SIGKILL'))`]);
+    expect(fs.existsSync(socketPath)).toBe(true);
+
+    await core.start();
+    expect((await client.getStatus()).pluginRunning).toBe(true);
+  });
+
+  it('does not take over a socket another live process serves', async () => {
+    await core.start();
+    const log = makeLog();
+    const second = new HomemanagerCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log });
+    await second.start();
+    second.stop();
+
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('already serves'));
+    expect((await client.getStatus()).pluginRunning).toBe(true);
+  });
+
+  it('falls back to the temp directory when the storage path is too long for a socket', async () => {
+    const longPath = path.join(storagePath, 'x'.repeat(120));
+    const longCore = new HomemanagerCore({ storagePath: longPath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
+    await longCore.start();
+    try {
+      expect(await new IpcClient(longPath).getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
+    } finally {
+      longCore.stop();
+    }
+    expect(fs.existsSync(ipcEndpoints(longPath).at(-1)!.path)).toBe(false);
   });
 });

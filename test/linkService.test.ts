@@ -1,35 +1,27 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { createHmCloudApiClient } from '../src/api/api.js';
-import { CredentialStore } from '../src/auth/credentialStore.js';
-import { AsyncMutex } from '../src/util/mutex.js';
-import { TokenRefresher } from '../src/auth/tokenRefresher.js';
-import { LinkService } from '../src/link/linkService.js';
+import { LinkService } from '../src/services/link/linkService.js';
+import { resolvePaths } from '../src/shared/paths.js';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
 
 describe('LinkService', () => {
   let dir: string;
-  let store: CredentialStore;
-  let refresher: TokenRefresher;
-  let service: LinkService;
+  let credentialsPath: string;
+  let link: LinkService;
+  const onLinkedChange = vi.fn();
 
-  beforeEach(() => {
-    dir = makeTempDir();
-    store = new CredentialStore(path.join(dir, 'credentials.json'));
-    const apiClient = createHmCloudApiClient(axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }));
-    const mutex = new AsyncMutex();
-    const log = makeLog();
-    refresher = new TokenRefresher(apiClient, store, mutex, log);
-    service = new LinkService(apiClient, store, refresher, mutex, log);
-  });
+  const readCreds = () => fs.existsSync(credentialsPath) ? JSON.parse(fs.readFileSync(credentialsPath, 'utf8')) : null;
 
-  afterEach(() => {
-    refresher.stop();
-    vi.restoreAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  function writeCreds(creds: unknown) {
+    fs.mkdirSync(resolvePaths(dir).dir, { recursive: true });
+    fs.writeFileSync(credentialsPath, typeof creds === 'string' ? creds : JSON.stringify(creds));
+  }
+
+  function writeLinked() {
+    writeCreds({ serverId: 'srv_1', refreshToken: 'ref_old', linkedAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' });
+  }
 
   function mockClaim(accessToken = makeAccessToken('srv_from_token')) {
     return vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
@@ -37,70 +29,235 @@ describe('LinkService', () => {
     );
   }
 
-  it('claims and takes the server id from the access token subject', async () => {
-    const fetchSpy = mockClaim();
+  function mockRotation(accessToken = makeAccessToken()) {
+    return vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ accessToken, refreshToken: 'ref_new' }));
+  }
 
-    await service.claim('reg_abc');
-
-    const creds = store.load();
-    expect(creds?.serverId).toBe('srv_from_token');
-    expect(creds?.refreshToken).toBe('ref_1');
-    const req = fetchSpy.mock.calls[0][0] as Request;
-    expect(req.url).toBe('http://localhost:3003/v1/auth/server/claim');
-    expect(req.headers.get('Authorization')).toBe('Bearer reg_abc');
+  beforeEach(() => {
+    dir = makeTempDir();
+    credentialsPath = resolvePaths(dir).credentials;
+    const apiClient = createHmCloudApiClient(axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }));
+    link = new LinkService(apiClient, dir, makeLog(), { onLinkedChange });
   });
 
-  it('rejects a claim while already linked', async () => {
-    const fetchSpy = mockClaim();
-    await service.claim('reg_abc');
-    fetchSpy.mockClear();
-
-    await expect(service.claim('reg_other')).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
-    expect(fetchSpy).not.toHaveBeenCalled();
+  afterEach(() => {
+    link.stop();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    onLinkedChange.mockReset();
+    // A failed save test may leave the storage dir read-only.
+    if (fs.existsSync(resolvePaths(dir).dir)) {
+      fs.chmodSync(resolvePaths(dir).dir, 0o700);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('allows claiming again after relink is required', async () => {
-    store.save({ serverId: 'srv_old', relinkRequired: true, linkedAt: 'x', updatedAt: 'y' });
-    mockClaim();
+  describe('Claim', () => {
+    beforeEach(() => link.start());
 
-    await service.claim('reg_abc');
+    it('claims and takes the server id from the access token subject', async () => {
+      const fetchSpy = mockClaim();
 
-    expect(store.load()?.relinkRequired).toBeUndefined();
-    expect(store.load()?.serverId).toBe('srv_from_token');
+      await link.claim('reg_abc');
+
+      expect(readCreds()).toMatchObject({ serverId: 'srv_from_token', refreshToken: 'ref_1' });
+      expect(link.status()).toMatchObject({ state: 'ACTIVE', serverId: 'srv_from_token' });
+      expect(link.status().tokenExpiry).not.toBeNull();
+      expect(onLinkedChange).toHaveBeenLastCalledWith(true);
+      const req = fetchSpy.mock.calls[0][0] as Request;
+      expect(req.url).toBe('http://localhost:3003/v1/auth/server/claim');
+      expect(req.headers.get('Authorization')).toBe('Bearer reg_abc');
+    });
+
+    it('rejects a claim while already linked', async () => {
+      const fetchSpy = mockClaim();
+      await link.claim('reg_abc');
+      fetchSpy.mockClear();
+
+      await expect(link.claim('reg_other')).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('persists nothing when the claim fails', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({ message: 'bad token' }, 400));
+
+      await expect(link.claim('reg_bad')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
+      expect(fs.existsSync(credentialsPath)).toBe(false);
+      expect(link.status().state).toBe('UNPAIRED');
+    });
+
+    it('rejects tokens without a subject', async () => {
+      mockClaim(makeAccessToken(''));
+
+      await expect(link.claim('reg_abc')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
+      expect(readCreds()).toBeNull();
+    });
+
+    it('reports PAIRING while the claim is in flight', async () => {
+      let respond!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+
+      const claim = link.claim('reg_abc');
+      await vi.waitFor(() => expect(link.status().state).toBe('PAIRING'));
+      respond(jsonResponse({ tokens: { accessToken: makeAccessToken(), refreshToken: 'ref_1' } }, 201));
+      await claim;
+
+      expect(link.status().state).toBe('ACTIVE');
+    });
   });
 
-  it('persists nothing when the claim fails', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({ message: 'bad token' }, 400));
+  describe('Relink required', () => {
+    it('lets a claim replace it', async () => {
+      writeCreds({ serverId: 'srv_old', relinkRequired: true, linkedAt: 'x', updatedAt: 'y' });
+      link.start();
+      expect(link.status()).toMatchObject({ state: 'RELINK_REQUIRED', serverId: 'srv_old' });
+      mockClaim();
 
-    await expect(service.claim('reg_bad')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
-    expect(fs.existsSync(store.getFilePath())).toBe(false);
+      await link.claim('reg_abc');
+
+      expect(readCreds().relinkRequired).toBeUndefined();
+      expect(readCreds().serverId).toBe('srv_from_token');
+    });
+
+    it('reports an unreadable credentials file as RELINK_REQUIRED and not linked', () => {
+      writeCreds('garbage');
+      link.start();
+
+      expect(link.status().state).toBe('RELINK_REQUIRED');
+      expect(onLinkedChange).toHaveBeenCalledWith(false);
+    });
   });
 
-  it('rejects tokens without a subject', async () => {
-    mockClaim(makeAccessToken(''));
+  describe('Unlink', () => {
+    it('revokes and clears, even when revoke fails', async () => {
+      link.start();
+      mockClaim();
+      await link.claim('reg_abc');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('offline'));
 
-    await expect(service.claim('reg_abc')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
-    expect(store.load()).toBeNull();
+      await link.unlink();
+
+      expect((fetchSpy.mock.lastCall![0] as Request).url).toBe('http://localhost:3003/v1/auth/server/unlink');
+      expect(readCreds()).toBeNull();
+      expect(link.status()).toMatchObject({ state: 'UNPAIRED', serverId: null, tokenExpiry: null });
+      expect(onLinkedChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('reports NOT_LINKED when there is nothing to unlink', async () => {
+      link.start();
+      await expect(link.unlink()).rejects.toMatchObject({ code: 'NOT_LINKED' });
+    });
+
+    it('removes an unreadable credentials file without calling the cloud', async () => {
+      writeCreds('garbage');
+      link.start();
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await link.unlink();
+
+      expect(fs.existsSync(credentialsPath)).toBe(false);
+      expect(link.status().state).toBe('UNPAIRED');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
   });
 
-  it('unlinks: revokes and clears, even when revoke fails', async () => {
-    mockClaim();
-    await service.claim('reg_abc');
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('offline'));
+  describe('Rotation', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      writeLinked();
+    });
 
-    await service.unlink();
+    it('reports ACTIVE before the first Rotation after a restart', () => {
+      link.start();
 
-    expect((fetchSpy.mock.lastCall![0] as Request).url).toBe('http://localhost:3003/v1/auth/server/unlink');
-    expect(store.load()).toBeNull();
-  });
+      expect(link.status()).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1', tokenExpiry: null });
+      expect(onLinkedChange).toHaveBeenCalledWith(true);
+    });
 
-  it('unlink reports NOT_LINKED when there is nothing to unlink', async () => {
-    await expect(service.unlink()).rejects.toMatchObject({ code: 'NOT_LINKED' });
-  });
+    it('rotates on start and persists the new pair', async () => {
+      const newAccess = makeAccessToken();
+      const fetchSpy = mockRotation(newAccess);
+      link.start();
 
-  it('unlink removes an unreadable credentials file', async () => {
-    fs.writeFileSync(store.getFilePath(), 'garbage');
-    await service.unlink();
-    expect(fs.existsSync(store.getFilePath())).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(await (fetchSpy.mock.calls[0][0] as Request).json()).toEqual({ refreshToken: 'ref_old' });
+      expect(readCreds()).toMatchObject({ refreshToken: 'ref_new', linkedAt: '2026-01-01T00:00:00.000Z' });
+      expect(await link.getAccessToken()).toBe(newAccess);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares one Rotation between concurrent callers', async () => {
+      const newAccess = makeAccessToken();
+      const fetchSpy = mockRotation(newAccess);
+      link.start();
+
+      expect(await Promise.all([link.getAccessToken(), link.getAccessToken(), link.getAccessToken()]))
+        .toEqual([newAccess, newAccess, newAccess]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks relink required and drops tokens on 401', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 401));
+      link.start();
+
+      await expect(link.getAccessToken()).rejects.toThrow();
+
+      expect(readCreds()).toEqual(expect.objectContaining({ serverId: 'srv_1', relinkRequired: true }));
+      expect(readCreds().refreshToken).toBeUndefined();
+      expect(link.status().state).toBe('RELINK_REQUIRED');
+      expect(onLinkedChange).toHaveBeenLastCalledWith(false);
+      await expect(link.getAccessToken()).rejects.toThrow('Not linked');
+    });
+
+    it('keeps tokens and retries with backoff on transient failures', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        .mockRejectedValueOnce(new TypeError('network down'))
+        .mockRejectedValueOnce(new TypeError('network down'))
+        .mockResolvedValueOnce(jsonResponse({ accessToken: makeAccessToken(), refreshToken: 'ref_new' }));
+      link.start();
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(readCreds().refreshToken).toBe('ref_old');
+      expect(link.status().state).toBe('ACTIVE');
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(readCreds().refreshToken).toBe('ref_new');
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'retries the save, not the Rotation, when persisting new tokens fails',
+      async () => {
+        const fetchSpy = mockRotation();
+        link.start();
+        fs.chmodSync(resolvePaths(dir).dir, 0o500);
+
+        await expect(link.getAccessToken()).rejects.toThrow(/EACCES/);
+        fs.chmodSync(resolvePaths(dir).dir, 0o700);
+        await link.getAccessToken();
+
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(readCreds().refreshToken).toBe('ref_new');
+      },
+    );
+
+    it('does nothing after stop()', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      link.start();
+      link.stop();
+
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(link.getAccessToken()).rejects.toThrow('Not linked');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
   });
 });

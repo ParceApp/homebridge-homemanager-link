@@ -218,11 +218,11 @@
 
         statusApiBaseUrl.innerHTML = '<code>' + esc(status.apiBaseUrl || 'https://api.homemanager-app.de/v1') + '</code>';
 
-        if (status.state === 'ACTIVE' || status.state === 'REFRESHING') {
+        if (status.state === 'ACTIVE') {
           statusAlert.className = 'alert alert-success';
           statusAlert.innerHTML = '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud.';
           statusStateBadge.className = 'badge badge-success';
-          statusStateBadge.textContent = status.state === 'REFRESHING' ? 'Refreshing Token…' : 'Linked & Active';
+          statusStateBadge.textContent = 'Linked & Active';
           statusServerId.innerHTML = '<code>' + esc(status.serverId || 'N/A') + '</code>';
 
           if (status.linkedAt) {

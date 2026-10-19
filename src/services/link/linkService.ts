@@ -1,0 +1,271 @@
+import type { Logging } from 'homebridge';
+import { isAxiosError } from 'axios';
+import { buildAuthHeaders, type HmCloudApiClient } from '../../api/api.js';
+import { readJson, removeFile, writeJsonAtomic } from '../../shared/fileStore.js';
+import { resolvePaths } from '../../shared/paths.js';
+import { LinkError, type AuthTokens, type LinkStatus } from '../../shared/ipc/protocol.js';
+import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.js';
+import { AsyncMutex } from '../../util/mutex.js';
+
+const INITIAL_RETRY_MS = 30_000;
+const MAX_RETRY_MS = 10 * 60_000;
+const REFRESH_MARGIN_SECONDS = 90;
+
+/**
+ * Contents of credentials.json. Only stable states are stored: refresh token present (linked),
+ * relinkRequired, or no file at all (unpaired). The access token is never persisted.
+ */
+type StoredCredentials = {
+  serverId: string;
+  refreshToken?: string;
+  relinkRequired?: boolean;
+  linkedAt: string;
+  updatedAt: string;
+}
+
+/** The Link's status; the IPC server adds apiBaseUrl when reporting it to the UI. */
+export type LinkServiceStatus = Omit<LinkStatus, 'apiBaseUrl'>;
+
+export type LinkServiceEvents = {
+  /** Called on start() with the current value, and whenever a Claim, Unlink or Relink required changes it. */
+  onLinkedChange?: (linked: boolean) => void;
+}
+
+/**
+ * Owns the Link with Homemanager Cloud: Claim, Unlink, Rotation and credentials.json. Exactly one instance
+ * exists, inside the platform process, so credentials are loaded once and written through. Claim, Unlink and
+ * Rotation run under one lock, so a Rotation can never interleave with a Claim or Unlink.
+ */
+export class LinkService {
+  private readonly filePath: string;
+  private readonly mutex = new AsyncMutex();
+  private creds: StoredCredentials | null = null;
+  /** credentials.json exists but cannot be read; reported as RELINK_REQUIRED so Unlink or Claim can replace it. */
+  private unreadable = false;
+  private started = false;
+  private claiming = false;
+  private accessToken: string | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private inFlight: Promise<void> | null = null;
+  private retryDelayMs = INITIAL_RETRY_MS;
+  /** Rotated tokens whose save failed. The old refresh token is spent, so retry the save, not the Rotation. */
+  private unsaved: AuthTokens | null = null;
+
+  constructor(
+    private readonly apiClient: HmCloudApiClient,
+    storagePath: string,
+    private readonly log: Logging,
+    private readonly events: LinkServiceEvents = {},
+  ) {
+    this.filePath = resolvePaths(storagePath).credentials;
+  }
+
+  /** Loads credentials and, when linked, rotates right away: the access token does not survive a restart. */
+  start(): void {
+    this.started = true;
+    const result = readJson<StoredCredentials>(this.filePath);
+    this.creds = result.kind === 'ok' ? result.data : null;
+    this.unreadable = result.kind === 'error';
+    if (result.kind === 'error') {
+      this.log.error(`Credentials file ${this.filePath} is unreadable: ${result.error.message}`);
+    }
+    if (this.isLinked()) {
+      this.schedule(0);
+    }
+    this.events.onLinkedChange?.(this.isLinked());
+  }
+
+  stop(): void {
+    this.started = false;
+    this.stopRotation();
+  }
+
+  status(): LinkServiceStatus {
+    return {
+      state: this.claiming ? 'PAIRING'
+        : this.unreadable || this.creds?.relinkRequired ? 'RELINK_REQUIRED'
+          : this.isLinked() ? 'ACTIVE' : 'UNPAIRED',
+      serverId: this.creds?.serverId ?? null,
+      tokenExpiry: this.accessToken ? getTokenExpiryIso(this.accessToken) : null,
+      linkedAt: this.creds?.linkedAt ?? null,
+    };
+  }
+
+  /**
+   * Returns a valid access token, rotating first if it is missing or expired.
+   * @throws when not linked, relink is required, or the Rotation fails.
+   */
+  async getAccessToken(): Promise<string> {
+    if (this.accessToken && getMillisecondsUntilExpiry(this.accessToken, 0) > 0) {
+      return this.accessToken;
+    }
+    if (!this.started || !this.isLinked()) {
+      throw new Error('Not linked to Homemanager Cloud.');
+    }
+    await this.rotateNow();
+    if (!this.accessToken) {
+      throw new Error('No access token available after refresh.');
+    }
+    return this.accessToken;
+  }
+
+  /**
+   * Exchanges a Registration token for a server token pair. Nothing is persisted unless the Claim fully succeeds.
+   * @throws LinkError
+   */
+  claim(registrationToken: string): Promise<void> {
+    return this.mutex.runExclusive(async () => {
+      if (this.isLinked()) {
+        throw new LinkError('ALREADY_LINKED', 'This server is already linked. Unlink it before linking again.');
+      }
+
+      this.claiming = true;
+      try {
+        let tokens;
+        try {
+          const res = await this.apiClient.serverAuthControllerClaimServerV1({ headers: buildAuthHeaders(registrationToken) });
+          tokens = res.data.tokens;
+        } catch (err) {
+          throw new LinkError('CLAIM_FAILED', `Claim failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+
+        const serverId = getSubject(tokens.accessToken);
+        if (!serverId) {
+          throw new LinkError('CLAIM_FAILED', 'Claim response access token has no subject (server id).');
+        }
+
+        const now = new Date().toISOString();
+        this.save({ serverId, refreshToken: tokens.refreshToken, linkedAt: now, updatedAt: now });
+        this.unsaved = null;
+        this.retryDelayMs = INITIAL_RETRY_MS;
+        this.useAccessToken(tokens.accessToken);
+        this.log.info(`Linked to Homemanager Cloud as server ${serverId}.`);
+      } finally {
+        this.claiming = false;
+      }
+      this.events.onLinkedChange?.(true);
+    });
+  }
+
+  /**
+   * Unlinks in the cloud and removes local credentials, even if the cloud cannot be reached.
+   * Also clears Relink required, including an unreadable credentials file.
+   * @throws LinkError
+   */
+  unlink(): Promise<void> {
+    return this.mutex.runExclusive(async () => {
+      if (!this.creds && !this.unreadable) {
+        throw new LinkError('NOT_LINKED', 'This server is not linked.');
+      }
+
+      this.stopRotation();
+      const refreshToken = this.creds?.refreshToken;
+      if (refreshToken) {
+        try {
+          await this.apiClient.serverAuthControllerUnlinkServerV1({ refreshToken });
+        } catch (err) {
+          this.log.warn(`Could not unlink server, removing local credentials anyway: ${String(err)}`);
+        }
+      }
+
+      removeFile(this.filePath);
+      this.creds = null;
+      this.unreadable = false;
+      this.log.info('Unlinked from Homemanager Cloud.');
+      this.events.onLinkedChange?.(false);
+    });
+  }
+
+  private isLinked(): boolean {
+    return Boolean(this.creds?.refreshToken);
+  }
+
+  private save(creds: StoredCredentials): void {
+    writeJsonAtomic(this.filePath, creds);
+    this.creds = creds;
+    this.unreadable = false;
+  }
+
+  /** Holds a fresh access token and schedules the next Rotation shortly before it expires. */
+  private useAccessToken(accessToken: string): void {
+    this.accessToken = accessToken;
+    const delay = getMillisecondsUntilExpiry(accessToken, REFRESH_MARGIN_SECONDS);
+    this.log.debug(`Next token refresh in ${Math.round(delay / 1000)}s`);
+    this.schedule(delay);
+  }
+
+  private stopRotation(): void {
+    this.clearTimer();
+    this.accessToken = null;
+    this.unsaved = null;
+  }
+
+  /** Concurrent callers share one in-flight Rotation, so a single-use refresh token is never sent twice. */
+  private rotateNow(): Promise<void> {
+    if (!this.inFlight) {
+      this.inFlight = this.mutex
+        .runExclusive(() => this.rotate())
+        .finally(() => {
+          this.inFlight = null;
+        });
+    }
+    return this.inFlight;
+  }
+
+  private schedule(delayMs: number): void {
+    this.clearTimer();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.rotateNow().catch(() => {
+        // Already logged and rescheduled inside rotate()
+      });
+    }, delayMs);
+  }
+
+  private clearTimer(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private async rotate(): Promise<void> {
+    // Checked under the lock: an Unlink may have happened since scheduling.
+    const creds = this.creds;
+    if (!this.started || !creds?.refreshToken) {
+      return;
+    }
+
+    try {
+      this.log.debug('Refreshing cloud API access token...');
+      const tokens = this.unsaved ?? (await this.apiClient.serverAuthControllerRefreshTokenV1({ refreshToken: creds.refreshToken })).data;
+      this.unsaved = tokens;
+      this.save({ ...creds, refreshToken: tokens.refreshToken, updatedAt: new Date().toISOString() });
+      this.unsaved = null;
+      this.retryDelayMs = INITIAL_RETRY_MS;
+      this.log.debug('Cloud API access token refreshed.');
+      if (this.started) {
+        this.useAccessToken(tokens.accessToken);
+      }
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 401) {
+        this.log.error('Cloud session expired, was revoked, or the refresh token was reused. Relink via the Homemanager app.');
+        this.stopRotation();
+        this.save({
+          serverId: creds.serverId,
+          linkedAt: creds.linkedAt,
+          relinkRequired: true,
+          updatedAt: new Date().toISOString(),
+        });
+        this.events.onLinkedChange?.(false);
+      } else {
+        this.log.warn(`Token refresh failed (${String(err)}). Retrying in ${Math.round(this.retryDelayMs / 1000)}s.`);
+        if (this.started) {
+          this.schedule(this.retryDelayMs);
+        }
+        this.retryDelayMs = Math.min(this.retryDelayMs * 2, MAX_RETRY_MS);
+      }
+      throw err;
+    }
+  }
+}

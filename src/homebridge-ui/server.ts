@@ -1,13 +1,13 @@
 import { HomebridgePluginUiServer, RequestError } from '@homebridge/plugin-ui-utils';
-import { LinkError } from '../shared/protocol.js';
-import { LinkClient } from './linkClient.js';
+import { LinkError } from '../shared/ipc/protocol.js';
+import { IpcClient } from './ipcClient.js';
 
 /**
  * Plugin UI server. This process lives only as long as the Config UI X websocket session,
  * so it holds no credentials and runs no timers: every action is relayed to the platform.
  */
 class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
-  private readonly linkClient: LinkClient;
+  private readonly ipcClient: IpcClient;
 
   constructor() {
     super();
@@ -16,19 +16,19 @@ class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
     if (!storagePath) {
       throw new Error('HOMEBRIDGE_STORAGE_PATH is not set; cannot locate the Homemanager plugin state.');
     }
-    this.linkClient = new LinkClient(storagePath);
+    this.ipcClient = new IpcClient(storagePath);
 
-    this.onRequest('/status', () => this.relay(() => this.linkClient.getStatus()));
+    this.onRequest('/status', () => this.relay(() => this.ipcClient.getStatus()));
 
     this.onRequest('/claim', async (payload: { registrationToken?: unknown }) => {
       const token = payload?.registrationToken;
       if (typeof token !== 'string' || token.trim() === '') {
         throw new RequestError('Missing registrationToken', { code: 'INVALID_REQUEST' });
       }
-      return this.relay(() => this.linkClient.submit('claim', token.trim()));
+      return this.relay(() => this.ipcClient.submit('claim', token.trim()));
     });
 
-    this.onRequest('/unlink', () => this.relay(() => this.linkClient.submit('unlink')));
+    this.onRequest('/unlink', () => this.relay(() => this.ipcClient.submit('unlink')));
 
     this.ready();
   }

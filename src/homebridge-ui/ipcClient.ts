@@ -1,12 +1,12 @@
 import type net from 'node:net';
-import { LINK_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.js';
-import { connectTo, linkEndpoints, ownedSocket, readFrame } from '../shared/ipc.js';
-import type { LinkRequest, LinkResponse, LinkStatus } from '../shared/protocol.js';
-import { LINK_PROTOCOL_VERSION, LinkError } from '../shared/protocol.js';
+import { IPC_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.js';
+import { connectTo, ipcEndpoints, ownedSocket, readFrame } from '../shared/ipc/socket.js';
+import type { IpcRequest, IpcResponse, LinkStatus } from '../shared/ipc/protocol.js';
+import { IPC_PROTOCOL_VERSION, LinkError } from '../shared/ipc/protocol.js';
 
 export type UiStatus = LinkStatus & { pluginRunning: boolean };
 
-export type LinkClientOptions = {
+export type IpcClientOptions = {
   responseTimeoutMs?: number;
 }
 
@@ -15,14 +15,14 @@ const NOT_RUNNING: UiStatus = {
 };
 
 /**
- * UI server side of the link. Never touches credentials or the cloud API; it only relays requests
- * to the platform over the link socket.
+ * UI server side of the IPC channel. Never touches credentials or the cloud API; it only relays requests
+ * to the platform over the IPC socket.
  */
-export class LinkClient {
+export class IpcClient {
   private readonly storagePath: string;
   private readonly responseTimeoutMs: number;
 
-  constructor(storagePath: string, options: LinkClientOptions = {}) {
+  constructor(storagePath: string, options: IpcClientOptions = {}) {
     this.storagePath = storagePath;
     this.responseTimeoutMs = options.responseTimeoutMs ?? UI_RESPONSE_TIMEOUT_MS;
   }
@@ -47,17 +47,17 @@ export class LinkClient {
     return this.send(registrationToken === undefined ? { type } : { type, registrationToken });
   }
 
-  private async send(request: Omit<LinkRequest, 'v'>): Promise<UiStatus> {
+  private async send(request: Omit<IpcRequest, 'v'>): Promise<UiStatus> {
     const socket = await this.connect();
     try {
       socket.setTimeout(this.responseTimeoutMs, () =>
         socket.destroy(new LinkError('TIMEOUT', 'The Homemanager plugin did not respond in time.')));
       const reply = readFrame(socket);
-      socket.write(`${JSON.stringify({ v: LINK_PROTOCOL_VERSION, ...request })}\n`);
+      socket.write(`${JSON.stringify({ v: IPC_PROTOCOL_VERSION, ...request })}\n`);
 
-      let response: LinkResponse;
+      let response: IpcResponse;
       try {
-        response = JSON.parse(await reply) as LinkResponse;
+        response = JSON.parse(await reply) as IpcResponse;
       } catch (err) {
         if (err instanceof LinkError) {
           throw err;
@@ -74,12 +74,12 @@ export class LinkClient {
   }
 
   private async connect(): Promise<net.Socket> {
-    for (const endpoint of linkEndpoints(this.storagePath)) {
+    for (const endpoint of ipcEndpoints(this.storagePath)) {
       if (endpoint.shared && !ownedSocket(endpoint.path)) {
         continue;
       }
       try {
-        return await connectTo(endpoint.path, LINK_CONNECT_TIMEOUT_MS);
+        return await connectTo(endpoint.path, IPC_CONNECT_TIMEOUT_MS);
       } catch {
         // Try the next candidate.
       }

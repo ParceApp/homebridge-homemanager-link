@@ -4,16 +4,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { LINK_FRAME_BYTES } from '../settings.js';
-import { resolvePaths } from './paths.js';
+import { IPC_FRAME_BYTES } from '../../settings.js';
+import { resolvePaths } from '../paths.js';
 
-/** Mode of a link socket on disk: only the Homebridge user may connect. */
-export const LINK_SOCKET_MODE = 0o600;
+/** Mode of a IPC socket on disk: only the Homebridge user may connect. */
+export const IPC_SOCKET_MODE = 0o600;
 
 /** sun_path size including the terminating NUL; longer socket paths fail with EINVAL. */
 const SUN_PATH_BYTES: Partial<Record<NodeJS.Platform, number>> = { darwin: 104, freebsd: 104, openbsd: 104, linux: 108 };
 
-export type LinkEndpoint = {
+export type IpcEndpoint = {
   path: string;
   /** Windows named pipe: no file system entry, nothing to chmod or unlink. */
   pipe: boolean;
@@ -22,20 +22,20 @@ export type LinkEndpoint = {
 }
 
 /**
- * Addresses of the link socket, in the order the platform tries to listen and the UI server tries to connect.
+ * Addresses of the IPC socket, in the order the platform tries to listen and the UI server tries to connect.
  * Both processes derive them from the same storage path, so they always agree without a rendezvous file.
  */
-export function linkEndpoints(
+export function ipcEndpoints(
   storagePath: string,
   platform: NodeJS.Platform = process.platform,
   tmpDir: string = os.tmpdir(),
-): LinkEndpoint[] {
+): IpcEndpoint[] {
   const scope = createHash('sha256').update(storagePath).digest('hex').slice(0, 16);
   if (platform === 'win32') {
     return [{ path: `\\\\.\\pipe\\homemanager-${scope}`, pipe: true, shared: false }];
   }
-  const endpoints: LinkEndpoint[] = [];
-  const preferred = path.posix.join(resolvePaths(storagePath).dir, 'link.sock');
+  const endpoints: IpcEndpoint[] = [];
+  const preferred = path.posix.join(resolvePaths(storagePath).dir, 'ipc.sock');
   if (Buffer.byteLength(preferred) + 1 <= (SUN_PATH_BYTES[platform] ?? 104)) {
     endpoints.push({ path: preferred, pipe: false, shared: false });
   }
@@ -48,7 +48,7 @@ export function linkEndpoints(
 export function ownedSocket(socketPath: string): boolean {
   try {
     const entry = fs.lstatSync(socketPath);
-    return entry.isSocket() && entry.uid === process.getuid?.() && (entry.mode & 0o777) === LINK_SOCKET_MODE;
+    return entry.isSocket() && entry.uid === process.getuid?.() && (entry.mode & 0o777) === IPC_SOCKET_MODE;
   } catch {
     return false;
   }
@@ -77,7 +77,7 @@ export function connectTo(socketPath: string, timeoutMs: number): Promise<net.So
  * Resolves with the first newline-terminated frame. Rejects if the peer closes first, the socket errors
  * (with that error), or the frame exceeds the limit.
  */
-export function readFrame(socket: net.Socket, limit: number = LINK_FRAME_BYTES): Promise<string> {
+export function readFrame(socket: net.Socket, limit: number = IPC_FRAME_BYTES): Promise<string> {
   return new Promise((resolve, reject) => {
     const decoder = new StringDecoder('utf8');
     let buffer = '';

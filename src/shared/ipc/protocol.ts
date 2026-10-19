@@ -3,8 +3,8 @@
  * The two processes only communicate over the local socket described in ipc.ts.
  */
 
-/** PAIRING and REFRESHING are in-memory only; they are reported to the UI but never stored in credentials.json. */
-export type AuthState = 'UNPAIRED' | 'PAIRING' | 'ACTIVE' | 'REFRESHING' | 'RELINK_REQUIRED';
+/** PAIRING is in-memory only; it is reported to the UI but never stored in credentials.json. */
+export type AuthState = 'UNPAIRED' | 'PAIRING' | 'ACTIVE' | 'RELINK_REQUIRED';
 
 export type LinkErrorCode =
   | 'ALREADY_LINKED'
@@ -26,13 +26,13 @@ export class LinkError extends Error {
 }
 
 /** Bumped on any incompatible message change; the UI server and platform can run different plugin builds until a restart. */
-export const LINK_PROTOCOL_VERSION = 1;
+export const IPC_PROTOCOL_VERSION = 1;
 
-export type LinkRequestType = 'status' | 'claim' | 'unlink';
+export type IpcRequestType = 'status' | 'claim' | 'unlink';
 
-export type LinkRequest = {
+export type IpcRequest = {
   v: number;
-  type: LinkRequestType;
+  type: IpcRequestType;
   registrationToken?: string;
 }
 
@@ -45,7 +45,7 @@ export type LinkStatus = {
   linkedAt: string | null;
 }
 
-export type LinkResponse =
+export type IpcResponse =
   | { ok: true; status: LinkStatus }
   | { ok: false; error: { code: LinkErrorCode; message: string } };
 

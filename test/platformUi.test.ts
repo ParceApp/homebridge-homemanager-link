@@ -4,9 +4,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePlatformUi, type PlatformUi } from '../src/platformUi/platformUi.js';
 import { decodeJwtPayload } from '../src/util/jwt.js';
-import { MetricsWorker } from '../src/workers/metrics/metricsWorker.js';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import type { HmCloudApiClient } from '../src/api/api.js';
-import type { TokenRefresher } from '../src/auth/tokenRefresher.js';
+import type { LinkService } from '../src/services/link/linkService.js';
 import type { API } from 'homebridge';
 import { makeLog, makeTempDir } from './helpers/index.js';
 
@@ -90,7 +90,7 @@ describe('MetricsWorker platform support', () => {
   const makeWorker = (platformUi: PlatformUi | undefined) => {
     const apiClient = { serversMeControllerGetMetricsConfigV1: vi.fn() } as unknown as HmCloudApiClient;
     const log = makeLog();
-    const worker = new MetricsWorker(apiClient, {} as TokenRefresher, {} as API, platformUi, log);
+    const worker = new MetricsWorker(apiClient, {} as LinkService, {} as API, platformUi, log);
     return { worker, apiClient, log };
   };
 

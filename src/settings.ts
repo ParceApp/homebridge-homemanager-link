@@ -14,7 +14,7 @@ export const PLUGIN_NAME = 'homebridge-homemanager-link';
 export const DEFAULT_API_BASE_URL = 'https://api.homemanager-app.de/v1';
 
 /**
- * Directory (inside the Homebridge storage path) holding credentials and the link socket.
+ * Directory (inside the Homebridge storage path) holding credentials and the IPC socket.
  */
 export const STORAGE_DIR_NAME = 'homemanager';
 
@@ -22,13 +22,13 @@ export const STORAGE_DIR_NAME = 'homemanager';
 export const HTTP_TIMEOUT_MS = 15_000;
 
 /**
- * How long the UI server waits for the platform to answer a link request. Worst case: waiting for an
+ * How long the UI server waits for the platform to answer an IPC request. Worst case: waiting for an
  * in-flight refresh + the claim itself (2 x HTTP_TIMEOUT_MS).
  */
 export const UI_RESPONSE_TIMEOUT_MS = 35_000;
 
 /** A platform that does not accept the UI server's connection within this time is treated as not running. */
-export const LINK_CONNECT_TIMEOUT_MS = 1_000;
+export const IPC_CONNECT_TIMEOUT_MS = 1_000;
 
-/** Largest message either side of the link socket accepts. */
-export const LINK_FRAME_BYTES = 64 * 1024;
+/** Largest message either side of the IPC socket accepts. */
+export const IPC_FRAME_BYTES = 64 * 1024;
