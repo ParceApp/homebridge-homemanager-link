@@ -5,10 +5,10 @@ import { resolvePaths } from '../../shared/paths.js';
 import { LinkError, type AuthTokens, type LinkStatus } from '../../shared/ipc/protocol.js';
 import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.js';
 import { AsyncMutex } from '../../util/mutex.js';
+import { Backoff } from '../../util/backoff.js';
+import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
 import { ApiService } from '../api/apiService.js';
 
-const INITIAL_RETRY_MS = 30_000;
-const MAX_RETRY_MS = 10 * 60_000;
 const REFRESH_MARGIN_SECONDS = 90;
 
 /**
@@ -47,7 +47,7 @@ export class LinkService {
   private accessToken: string | null = null;
   private timer: NodeJS.Timeout | null = null;
   private inFlight: Promise<void> | null = null;
-  private retryDelayMs = INITIAL_RETRY_MS;
+  private readonly retryBackoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
   /** Rotated tokens whose save failed. The old refresh token is spent, so retry the save, not the Rotation. */
   private unsaved: AuthTokens | null = null;
 
@@ -137,7 +137,7 @@ export class LinkService {
         const now = new Date().toISOString();
         this.save({ serverId, refreshToken: tokens.refreshToken, linkedAt: now, updatedAt: now });
         this.unsaved = null;
-        this.retryDelayMs = INITIAL_RETRY_MS;
+        this.retryBackoff.reset();
         this.useAccessToken(tokens.accessToken);
         this.log.info(`Linked to Homemanager Cloud as server ${serverId}.`);
       } finally {
@@ -242,14 +242,14 @@ export class LinkService {
       this.unsaved = tokens;
       this.save({ ...creds, refreshToken: tokens.refreshToken, updatedAt: new Date().toISOString() });
       this.unsaved = null;
-      this.retryDelayMs = INITIAL_RETRY_MS;
+      this.retryBackoff.reset();
       this.log.debug('Cloud API access token refreshed.');
       if (this.started) {
         this.useAccessToken(tokens.accessToken);
       }
     } catch (err) {
       if (isAxiosError(err) && err.response?.status === 401) {
-        this.log.error('Cloud session expired, was revoked, or the refresh token was reused. Relink via the Homemanager app.');
+        this.log.error('Cloud session expired or was revoked. Relink via the Homemanager app.');
         this.stopRotation();
         this.save({
           serverId: creds.serverId,
@@ -259,11 +259,11 @@ export class LinkService {
         });
         this.events.onLinkedChange?.(false);
       } else {
-        this.log.warn(`Token refresh failed (${String(err)}). Retrying in ${Math.round(this.retryDelayMs / 1000)}s.`);
+        const delayMs = this.retryBackoff.next();
+        this.log.warn(`Token refresh failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
         if (this.started) {
-          this.schedule(this.retryDelayMs);
+          this.schedule(delayMs);
         }
-        this.retryDelayMs = Math.min(this.retryDelayMs * 2, MAX_RETRY_MS);
       }
       throw err;
     }

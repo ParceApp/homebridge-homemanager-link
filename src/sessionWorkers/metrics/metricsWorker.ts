@@ -7,13 +7,17 @@ import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
 import { GETServerMetricsConfigDto, ServerSystemInfoDto } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { ApiService } from '../../services/api/apiService.js';
+import { Backoff } from '../../util/backoff.js';
+import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
 
 export class MetricsWorker implements ISessionWorker {
   private _config?: GETServerMetricsConfigDto;
   private _platformMetrics?: PlatformMetrics;
   private _timeout?: NodeJS.Timeout;
+  private readonly _backoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
+  /** Incremented on every start() and stop(), so a run still in flight from an older session cannot reschedule. */
+  private _session = 0;
 
-  // TODO: error handling + backoff if the metrics reporting fails (e.g. network error, server error, etc.)
   constructor(
     private readonly _apiService: ApiService,
     private readonly _linkService: LinkService,
@@ -22,6 +26,7 @@ export class MetricsWorker implements ISessionWorker {
     private readonly _log: Logging,
   ) {}
 
+  /** Never throws: the config is fetched and metrics are reported in the background, retried with backoff. */
   async start(): Promise<void> {
     if (!this._platformUi) {
       this._log.warn('Metrics disabled: no supported management UI (e.g. Homebridge Config UI X) was found.');
@@ -35,45 +40,68 @@ export class MetricsWorker implements ISessionWorker {
       return;
     }
 
-    if (!this._config) {
-      this._config = await this._apiService.getMetricsConfig(await this._linkService.getAccessToken());
-    }
-
-    await this._sendMetrics();
-    this._scheduleSendMetrics();
+    this._session++;
+    // The server may hand out a different config after a relink.
+    this._config = undefined;
+    this._backoff.reset();
+    this._schedule(0);
   }
 
-  stop(): Promise<void> {
-    throw new Error('Method not implemented.');
+  async stop(): Promise<void> {
+    this._session++;
+    clearTimeout(this._timeout);
+    this._timeout = undefined;
   }
 
-  private _scheduleSendMetrics(): void {
-    if (!this._config) {
-      return;
-    }
-
-    if (this._timeout) {
-      clearTimeout(this._timeout);
-    }
-
-    this._timeout = setTimeout(async () => {
-      await this._sendMetrics();
-      this._scheduleSendMetrics();
-    }, this._config.updateIntervalSeconds * 1000);
+  private _schedule(delayMs: number): void {
+    clearTimeout(this._timeout);
+    this._timeout = setTimeout(() => void this._run(), delayMs);
   }
 
-  private async _sendMetrics(): Promise<void> {
-    if (!this._config || !this._platformMetrics) {
-      return;
+  /** Fetches the config if missing, reports metrics, and schedules the next run (normal interval or backoff). */
+  private async _run(): Promise<void> {
+    const session = this._session;
+    let delayMs: number;
+
+    try {
+      const config = this._config ?? await this._apiService.getMetricsConfig(await this._linkService.getAccessToken());
+      if (session !== this._session) {
+        return;
+      }
+      this._config = config;
+
+      const nextConfig = await this._sendMetrics(config);
+      if (session !== this._session) {
+        return;
+      }
+
+      this._config = nextConfig;
+      this._backoff.reset();
+      delayMs = nextConfig.updateIntervalSeconds * 1000;
+    } catch (err) {
+      if (session !== this._session) {
+        return;
+      }
+
+      delayMs = this._backoff.next();
+      this._log.warn(`Metrics reporting failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
     }
 
+    this._schedule(delayMs);
+  }
+
+  private async _sendMetrics(config: GETServerMetricsConfigDto): Promise<GETServerMetricsConfigDto> {
     let systemInfo: ServerSystemInfoDto | undefined;
-    if (this._config.publishSystemInfo) {
+    if (config.publishSystemInfo && this._platformMetrics) {
       systemInfo = await this._platformMetrics.systemInfo;
     }
 
-    this._config = await this._apiService.reportMetrics(await this._linkService.getAccessToken(),{
+    const res = await this._apiService.reportMetrics(await this._linkService.getAccessToken(), {
       systemInfo,
     });
+
+    this._log.debug(`Metrics reported successfully. Next report in ${res.updateIntervalSeconds}s.`);
+
+    return res;
   }
 }

@@ -21,6 +21,12 @@ export const STORAGE_DIR_NAME = 'homemanager';
 /** Timeout for every request to the Homemanager Cloud API. */
 export const HTTP_TIMEOUT_MS = 15_000;
 
+/** First retry delay after a failed background request (token refresh, metrics); doubles per failure. */
+export const RETRY_INITIAL_MS = 30_000;
+
+/** Upper bound for the retry delay of background requests. */
+export const RETRY_MAX_MS = 10 * 60_000;
+
 /**
  * How long the UI server waits for the platform to answer an IPC request. Worst case: waiting for an
  * in-flight refresh + the claim itself (2 x HTTP_TIMEOUT_MS).
