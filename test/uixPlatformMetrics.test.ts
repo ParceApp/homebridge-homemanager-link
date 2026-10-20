@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logging } from 'homebridge';
 import { UixPlatformMetrics } from '../src/sessionWorkers/metrics/uixPlatformMetrics.js';
 import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
@@ -93,5 +93,86 @@ describe('UixPlatformMetrics bridges', () => {
     await metrics.stop();
     await vi.waitFor(() => expect(log.debug).toHaveBeenCalledWith(expect.stringContaining('socket has been disconnected')));
     expect(await metrics.bridges).toEqual([]);
+  });
+});
+
+describe('UixPlatformMetrics system status', () => {
+  const getCpuStatus = vi.fn();
+  const getRamStatus = vi.fn();
+  const getUptimeStatus = vi.fn();
+  const getServerInformation = vi.fn();
+  let metrics: UixPlatformMetrics;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    getCpuStatus.mockReset().mockResolvedValue({ data: { currentLoad: 50, cpuTemperature: { main: 40 } } });
+    getRamStatus.mockReset().mockResolvedValue({ data: { mem: { total: 1000, free: 400, used: 600, active: 500 } } });
+    getUptimeStatus.mockReset().mockResolvedValue({ data: {} });
+    getServerInformation.mockReset().mockResolvedValue({ data: { nodeVersion: 'v1' } });
+    const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
+      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      getNodeJs: vi.fn().mockResolvedValue({ data: {} }),
+      getServerInformation,
+      getCpuStatus,
+      getRamStatus,
+      getUptimeStatus,
+      getStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => ({}))),
+      getChildBridgesStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => [])),
+    }) as UixPlatformUi;
+    metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn());
+  });
+
+  afterEach(async () => {
+    await metrics.stop();
+    vi.useRealTimers();
+  });
+
+  it('serves status from the cache and records one history entry per poll', async () => {
+    await metrics.start();
+    const first = await metrics.systemStatus;
+    await metrics.systemStatus;
+    expect(getCpuStatus).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ cpuUsage: 0.5, memoryUsage: 0.5, cpuUsageHistory: [0.5], memoryUsageHistory: [0.5] });
+
+    await vi.advanceTimersByTimeAsync(3000);
+    const next = await metrics.systemStatus;
+    expect(getCpuStatus).toHaveBeenCalledTimes(2);
+    expect(next.cpuUsageHistory).toHaveLength(2);
+    expect(next.cpuUsageHistoryTimestamps).toHaveLength(2);
+  });
+
+  it('caps the history at 200 entries', async () => {
+    await metrics.start();
+    await vi.advanceTimersByTimeAsync(3000 * 250);
+
+    const status = await metrics.systemStatus;
+    expect(status.cpuUsageHistory).toHaveLength(200);
+    expect(status.memoryUsageHistoryTimestamps).toHaveLength(200);
+  });
+
+  it('keeps the last status when a poll fails and stops polling after stop()', async () => {
+    await metrics.start();
+    getCpuStatus.mockRejectedValue(new Error('boom'));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await metrics.systemStatus).cpuUsage).toBe(0.5);
+
+    await metrics.stop();
+    getCpuStatus.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getCpuStatus).not.toHaveBeenCalled();
+  });
+
+  it('refreshes system info every 60s, not with the status poll', async () => {
+    await metrics.start();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(getServerInformation).toHaveBeenCalledTimes(1);
+
+    getServerInformation.mockResolvedValue({ data: { nodeVersion: 'v2' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await metrics.systemInfo).currentNodeVersion).toBe('v2');
+
+    getServerInformation.mockRejectedValue(new Error('boom'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await metrics.systemInfo).currentNodeVersion).toBe('v2');
   });
 });

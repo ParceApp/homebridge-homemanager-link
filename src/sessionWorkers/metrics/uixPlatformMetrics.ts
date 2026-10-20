@@ -20,10 +20,15 @@ import {
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { Logging } from 'homebridge';
 
-// TODO: ui api caching
-// TODO: ram + cpu history history
+const STATUS_POLL_INTERVAL_MS = 3_000;
+const SYSTEM_INFO_POLL_INTERVAL_MS = 60_000;
+const MAX_HISTORY_ENTRIES = 200;
+
+type HistoryKeys = 'cpuUsageHistory' | 'cpuUsageHistoryTimestamps' | 'memoryUsageHistory' | 'memoryUsageHistoryTimestamps';
+type History = { values: number[]; timestamps: string[] };
+
 export class UixPlatformMetrics extends PlatformMetrics {
-  private _systemInfo?: ServerSystemInfoDto;
+  private _latestSystemInfo?: ServerSystemInfoDto;
   private _statusSocket?: StatusSocket;
   private _childBridgesStatusSocket?: ChildBridgesStatusSocket;
 
@@ -32,6 +37,14 @@ export class UixPlatformMetrics extends PlatformMetrics {
   private _childBridges?: ChildBridge[];
   /** Serialized bridges last seen, to detect changes worth an event report. */
   private _bridgesKey?: string;
+
+  /** Latest polled cpu / ram / uptime values, served by systemStatus without hitting the UI. */
+  private _latestStatus?: Omit<ServerSystemStatusDto, HistoryKeys>;
+  private readonly _cpuHistory: History = { values: [], timestamps: [] };
+  private readonly _memoryHistory: History = { values: [], timestamps: [] };
+  private _timers: NodeJS.Timeout[] = [];
+  /** Incremented on every start() and stop(), so a poll still in flight from an older session drops its result. */
+  private _session = 0;
 
   constructor(
     protected readonly _ui: UixPlatformUi,
@@ -42,7 +55,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
   }
 
   async start(): Promise<void> {
-    this._systemInfo = await this._checkSystemInfo();
+    this._session++;
 
     this._statusSocket = await this._ui.getStatusSocket();
     this._statusSocket.connect();
@@ -58,11 +71,27 @@ export class UixPlatformMetrics extends PlatformMetrics {
     // emitWithAck rejects when stop() disconnects mid-snapshot; unhandled, that would kill the Homebridge process.
     this._initialSocketUpdates().catch((err) => this._log.debug(`Initial bridge status not received: ${String(err)}`));
 
+    await this._pollSystemStatus().catch((err) => this._log.debug(`Initial system status not received: ${String(err)}`));
+    await this._pollSystemInfo().catch((err) => this._log.debug(`Initial system info not received: ${String(err)}`));
+    this._timers = [
+      this._every(STATUS_POLL_INTERVAL_MS, 'System status', () => this._pollSystemStatus()),
+      this._every(SYSTEM_INFO_POLL_INTERVAL_MS, 'System info', async () => await this._pollSystemInfo()),
+    ];
+
     await super.start();
   }
 
   /** The sockets are discarded, so their listeners go with them. */
   async stop(): Promise<void> {
+    this._session++;
+    this._timers.forEach(clearInterval);
+    this._timers = [];
+    this._latestSystemInfo = undefined;
+    this._latestStatus = undefined;
+    for (const history of [this._cpuHistory, this._memoryHistory]) {
+      history.values.length = 0;
+      history.timestamps.length = 0;
+    }
     this._statusSocket?.disconnect();
     this._childBridgesStatusSocket?.disconnect();
     this._statusSocket = undefined;
@@ -73,9 +102,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
   }
 
   get systemInfo(): Promise<ServerSystemInfoDto> {
-    return this._systemInfo
-      ? Promise.resolve(this._systemInfo)
-      : this._checkSystemInfo();
+    return this._getSystemInfo();
   }
 
   get systemStatus(): Promise<ServerSystemStatusDto> {
@@ -160,28 +187,66 @@ export class UixPlatformMetrics extends PlatformMetrics {
       .sort((a, b) => a.username.localeCompare(b.username));
   }
 
+  /** Runs without overlapping itself; a failed run keeps the previous cache and is retried on the next tick. */
+  private _every(ms: number, what: string, task: () => Promise<void>): NodeJS.Timeout {
+    let running = false;
+    return setInterval(() => {
+      if (running) {
+        return;
+      }
+      running = true;
+      task()
+        .catch((err) => this._log.debug(`${what} refresh failed: ${String(err)}`))
+        .finally(() => {
+          running = false;
+        });
+    }, ms).unref();
+  }
+
   private async _getSystemStatus(): Promise<ServerSystemStatusDto> {
+    if (!this._latestStatus) {
+      await this._pollSystemStatus();
+    }
+    if (!this._latestStatus) {
+      throw new Error('System status is not available');
+    }
+
+    return {
+      ...this._latestStatus,
+      cpuUsageHistory: [...this._cpuHistory.values],
+      cpuUsageHistoryTimestamps: [...this._cpuHistory.timestamps],
+      memoryUsageHistory: [...this._memoryHistory.values],
+      memoryUsageHistoryTimestamps: [...this._memoryHistory.timestamps],
+    };
+  }
+
+  private async _pollSystemStatus(): Promise<void> {
+    const session = this._session;
     const [cpuStatus, ramStatus, uptimeStatus] = await Promise.all([
       this._ui.getCpuStatus(),
       this._ui.getRamStatus(),
       this._ui.getUptimeStatus(),
     ]);
+    if (session !== this._session) {
+      return;
+    }
 
-
-    const cpuUsage = cpuStatus.data.currentLoad ? cpuStatus.data.currentLoad / 100 : null;
+    const cpuUsage = cpuStatus.data.currentLoad != null
+      ? cpuStatus.data.currentLoad / 100
+      : null;
     const memoryUsage = ramStatus.data.mem && ramStatus.data.mem.total > 0
-      ? ramStatus.data.mem?.active / ramStatus.data.mem?.total
+      ? ramStatus.data.mem.active / ramStatus.data.mem.total
       : null;
     const uptime = UixPlatformUi.uptimeToIsoStrings(uptimeStatus.data);
 
-    return {
-      cpuUsageHistory: [],
-      cpuUsageHistoryTimestamps: [],
+    const now = new Date().toISOString();
+    UixPlatformMetrics._recordHistory(this._cpuHistory, cpuUsage, now);
+    UixPlatformMetrics._recordHistory(this._memoryHistory, memoryUsage, now);
+
+    this._latestStatus = {
       cpuUsage: cpuUsage,
       cpuTemperature: cpuStatus.data.cpuTemperature?.main,
       cpuTemperatureUnit: 'CELSIUS',
-      memoryUsageHistory: [],
-      memoryUsageHistoryTimestamps: [],
       memoryTotalMb: ramStatus.data.mem?.total,
       memoryFreeMb: ramStatus.data.mem?.free,
       memoryUsedMb: ramStatus.data.mem?.used,
@@ -191,14 +256,29 @@ export class UixPlatformMetrics extends PlatformMetrics {
     };
   }
 
-  private async _checkSystemInfo(): Promise<ServerSystemInfoDto> {
+  private async _getSystemInfo(): Promise<ServerSystemInfoDto> {
+    if (!this._latestSystemInfo) {
+      await this._pollSystemInfo();
+    }
+    if (!this._latestSystemInfo) {
+      throw new Error('System info is not available');
+    }
+
+    return this._latestSystemInfo;
+  }
+
+  private async _pollSystemInfo(): Promise<void> {
+    const session = this._session;
     const [osType, nodeJsInfo, serverInfo] = await Promise.all([
       this._getOperatingSystem(),
       this._ui.getNodeJs(),
       this._ui.getServerInformation(),
     ]);
+    if (session !== this._session) {
+      return;
+    }
 
-    return {
+    this._latestSystemInfo = {
       osType: osType,
       platformKind: 'UIX',
       glibcVersion: serverInfo.data.glibcVersion || undefined,
@@ -270,6 +350,25 @@ export class UixPlatformMetrics extends PlatformMetrics {
       return await pathExists('/usr/bin/vcgencmd') && await pathExists('/usr/bin/raspi-config');
     } catch (e) {
       return false;
+    }
+  }
+
+  /**
+   * Records a value in the history, dropping the oldest entry if the max length is exceeded.
+   * @param history
+   * @param value
+   * @param timestamp
+   * @private
+   */
+  private static _recordHistory(history: History, value: number | null, timestamp: string): void {
+    if (value === null) {
+      return;
+    }
+    history.values.push(value);
+    history.timestamps.push(timestamp);
+    if (history.values.length > MAX_HISTORY_ENTRIES) {
+      history.values.shift();
+      history.timestamps.shift();
     }
   }
 }
