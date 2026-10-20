@@ -1,19 +1,75 @@
 import { PlatformMetrics } from './platformMetrics.js';
 import { platform } from 'node:os';
 import { pathExists } from 'fs-extra/esm';
-import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
-import { ServerSystemInfoDto, ServerSystemInfoDtoOsType } from '../../services/api/_gen/homemanagerCloudAPI.js';
+import {
+  Bridge,
+  ChildBridge,
+  ChildBridgesStatusSocket,
+  MainBridge,
+  StatusSocket,
+  UixPlatformUi,
+} from '../../platformUi/uixPlatformUi.js';
+import {
+  ServerBridgeDto,
+  ServerBridgeDtoStatus,
+  ServerBridgeDtoType,
+  ServerIntegrationDto,
+  ServerSystemInfoDto,
+  ServerSystemInfoDtoOsType,
+  ServerSystemStatusDto,
+} from '../../services/api/_gen/homemanagerCloudAPI.js';
+import { Logging } from 'homebridge';
 
+// TODO: ui api caching
+// TODO: ram + cpu history history
 export class UixPlatformMetrics extends PlatformMetrics {
   private _systemInfo?: ServerSystemInfoDto;
+  private _statusSocket?: StatusSocket;
+  private _childBridgesStatusSocket?: ChildBridgesStatusSocket;
 
-  constructor(protected readonly _ui: UixPlatformUi) {
+  private _mainBridge?: MainBridge;
+  /** Undefined until the child bridges socket delivered its first list. */
+  private _childBridges?: ChildBridge[];
+  /** Serialized bridges last seen, to detect changes worth an event report. */
+  private _bridgesKey?: string;
+
+  constructor(
+    protected readonly _ui: UixPlatformUi,
+    private readonly _log: Logging,
+    private readonly _onBridgesChange: () => void,
+  ) {
     super();
   }
 
-  async init(): Promise<void> {
+  async start(): Promise<void> {
     this._systemInfo = await this._checkSystemInfo();
-    await super.init();
+
+    this._statusSocket = await this._ui.getStatusSocket();
+    this._statusSocket.connect();
+    this._statusSocket.on('homebridge-status', this._onHomebridgeStatusUpdate);
+    this._statusSocket.on('connect_error', this._onHomebridgeStatusSocketConnectionError);
+    this._statusSocket.emit('monitor-server-status');
+
+    this._childBridgesStatusSocket = await this._ui.getChildBridgesStatusSocket();
+    this._childBridgesStatusSocket.connect();
+    this._childBridgesStatusSocket.on('child-bridge-status-update', this._onChildBridgesStatusUpdate);
+    this._childBridgesStatusSocket.on('connect_error', this._onChildBridgesStatusSocketConnectionError);
+    this._childBridgesStatusSocket.emit('monitor-child-bridge-status');
+    // emitWithAck rejects when stop() disconnects mid-snapshot; unhandled, that would kill the Homebridge process.
+    this._initialSocketUpdates().catch((err) => this._log.debug(`Initial bridge status not received: ${String(err)}`));
+
+    await super.start();
+  }
+
+  /** The sockets are discarded, so their listeners go with them. */
+  async stop(): Promise<void> {
+    this._statusSocket?.disconnect();
+    this._childBridgesStatusSocket?.disconnect();
+    this._statusSocket = undefined;
+    this._childBridgesStatusSocket = undefined;
+    this._mainBridge = undefined;
+    this._childBridges = undefined;
+    this._bridgesKey = undefined;
   }
 
   get systemInfo(): Promise<ServerSystemInfoDto> {
@@ -22,11 +78,151 @@ export class UixPlatformMetrics extends PlatformMetrics {
       : this._checkSystemInfo();
   }
 
-  private async _checkSystemInfo(): Promise<ServerSystemInfoDto> {
+  get systemStatus(): Promise<ServerSystemStatusDto> {
+    return this._getSystemStatus();
+  }
+
+  get integrations(): Promise<ServerIntegrationDto[]> {
+    return this._checkIntegrations();
+  }
+
+  /** Never waits for the sockets: a snapshot that never arrives must not block the regular report. */
+  get bridges(): Promise<ServerBridgeDto[]> {
+    return Promise.resolve(this._toBridgeDtos());
+  }
+
+  private async _initialSocketUpdates(): Promise<void> {
+    const statusSocket = this._statusSocket;
+    const childBridgesSocket = this._childBridgesStatusSocket;
+    if (!statusSocket || !childBridgesSocket) {
+      return;
+    }
+    this._onHomebridgeStatusUpdate(await statusSocket.emitWithAck('get-homebridge-status'));
+    this._onChildBridgesStatusUpdate(await childBridgesSocket.emitWithAck('get-homebridge-child-bridge-status'));
+  }
+
+  private readonly _onHomebridgeStatusSocketConnectionError = (err: Error): void => {
+    this._log.error(`Homebridge status socket connection error: ${err.message}`);
+  };
+
+  private readonly _onChildBridgesStatusSocketConnectionError = (err: Error): void => {
+    this._log.error(`Child bridges status socket connection error: ${err.message}`);
+  };
+
+  private readonly _onHomebridgeStatusUpdate = (status: MainBridge): void => {
+    this._mainBridge = status;
+    this._checkBridgesChanged();
+  };
+
+  private readonly _onChildBridgesStatusUpdate = (bridges: ChildBridge[]): void => {
+    this._childBridges = bridges;
+    this._checkBridgesChanged();
+  };
+
+  /**
+   * The first full snapshot (both sockets answered) is not a change: the regular report carries it.
+   * Without that wait, the child list arriving after the main status would count as a change.
+   */
+  private _checkBridgesChanged(): void {
+    if (!this._mainBridge || !this._childBridges) {
+      return;
+    }
+    const key = JSON.stringify(this._toBridgeDtos());
+    const changed = this._bridgesKey !== undefined && key !== this._bridgesKey;
+    this._bridgesKey = key;
+    if (changed) {
+      this._onBridgesChange();
+    }
+  }
+
+  private _toBridgeDtos(): ServerBridgeDto[] {
+    const bridges: Bridge[] = (this._childBridges ?? []).map((child) => ({ ...child, type: 'child' }));
+    if (this._mainBridge) {
+      bridges.push({
+        ...this._mainBridge,
+        type: 'main',
+        name: this._ui.bridgeConfig.name,
+        username: this._ui.bridgeConfig.username,
+        // This plugin runs inside the main bridge, so it cannot be stopped from the UI while we report.
+        manuallyStopped: false,
+      });
+    }
+
+    return bridges
+      .map((bridge) => ({
+        username: bridge.username,
+        name: bridge.name,
+        type: bridge.type.toUpperCase() as ServerBridgeDtoType,
+        status: bridge.status.toUpperCase() as ServerBridgeDtoStatus,
+        plugin: bridge.plugin ?? null,
+        manuallyStopped: bridge.manuallyStopped,
+      }))
+      .sort((a, b) => a.username.localeCompare(b.username));
+  }
+
+  private async _getSystemStatus(): Promise<ServerSystemStatusDto> {
+    const [cpuStatus, ramStatus, uptimeStatus] = await Promise.all([
+      this._ui.getCpuStatus(),
+      this._ui.getRamStatus(),
+      this._ui.getUptimeStatus(),
+    ]);
+
+
+    const cpuUsage = cpuStatus.data.currentLoad ? cpuStatus.data.currentLoad / 100 : null;
+    const memoryUsage = ramStatus.data.mem && ramStatus.data.mem.total > 0
+      ? ramStatus.data.mem?.active / ramStatus.data.mem?.total
+      : null;
+    const uptime = UixPlatformUi.uptimeToIsoStrings(uptimeStatus.data);
+
     return {
-      osType: await this._getOperatingSystem(),
-      platformKind: 'UIX',
+      cpuUsageHistory: [],
+      cpuUsageHistoryTimestamps: [],
+      cpuUsage: cpuUsage,
+      cpuTemperature: cpuStatus.data.cpuTemperature?.main,
+      cpuTemperatureUnit: 'CELSIUS',
+      memoryUsageHistory: [],
+      memoryUsageHistoryTimestamps: [],
+      memoryTotalMb: ramStatus.data.mem?.total,
+      memoryFreeMb: ramStatus.data.mem?.free,
+      memoryUsedMb: ramStatus.data.mem?.used,
+      memoryUsage: memoryUsage,
+      systemUpSince: uptime?.systemUpSince,
+      processUpSince: uptime?.processUpSince,
     };
+  }
+
+  private async _checkSystemInfo(): Promise<ServerSystemInfoDto> {
+    const [osType, nodeJsInfo, serverInfo] = await Promise.all([
+      this._getOperatingSystem(),
+      this._ui.getNodeJs(),
+      this._ui.getServerInformation(),
+    ]);
+
+    return {
+      osType: osType,
+      platformKind: 'UIX',
+      glibcVersion: serverInfo.data.glibcVersion || undefined,
+      currentNodeVersion: serverInfo.data.nodeVersion,
+      latestNodeVersion: nodeJsInfo.data.latestVersion,
+      nodeUpdateAvailable: nodeJsInfo.data.updateAvailable,
+    };
+  }
+
+  private async _checkIntegrations(): Promise<ServerIntegrationDto[]> {
+    const [plugins, homebridgePlugin] = await Promise.all([
+      this._ui.getPlugins(),
+      this._ui.getHomebridgeVersion(),
+    ]);
+
+    return plugins.data.concat(homebridgePlugin.data).map((plugin) => ({
+      packageName: plugin.name,
+      disabled: plugin.disabled || false,
+      globalInstall: plugin.globalInstall,
+      installedVersion: plugin.installedVersion,
+      private: plugin.private,
+      publicPackage: plugin.publicPackage,
+      updateTag: plugin.updateTag,
+    } as ServerIntegrationDto));
   }
 
   private async _getOperatingSystem(): Promise<ServerSystemInfoDtoOsType> {

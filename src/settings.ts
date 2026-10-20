@@ -38,3 +38,6 @@ export const IPC_CONNECT_TIMEOUT_MS = 1_000;
 
 /** Largest message either side of the IPC socket accepts. */
 export const IPC_FRAME_BYTES = 64 * 1024;
+
+/** Bridge state changes within this window are sent as one event report (a restart is down, pending, ok). */
+export const BRIDGE_EVENT_DEBOUNCE_MS = 2_000;

@@ -35,6 +35,8 @@ export interface GETServerMetricsConfigDto {
   publishBridges: boolean;
   /** Interval in seconds in which the plugin should report metrics */
   updateIntervalSeconds: number;
+  /** Maximum number of event reports that can be sent in a single update interval */
+  maxEventReportsPerUpdateInterval: number;
 }
 
 /**
@@ -76,6 +78,14 @@ export interface ServerSystemInfoDto {
   osType?: ServerSystemInfoDtoOsType;
   /** @nullable */
   platformKind?: ServerSystemInfoDtoPlatformKind;
+  /** @nullable */
+  glibcVersion?: string | null;
+  /** @nullable */
+  currentNodeVersion?: string | null;
+  /** @nullable */
+  latestNodeVersion?: string | null;
+  /** @nullable */
+  nodeUpdateAvailable?: boolean | null;
 }
 
 /**
@@ -143,7 +153,7 @@ export interface ServerSystemStatusDto {
   /** @nullable */
   systemUpSince?: string | null;
   /** @nullable */
-  bridgeUpSince?: string | null;
+  processUpSince?: string | null;
 }
 
 export type ServerBridgeDtoType = typeof ServerBridgeDtoType[keyof typeof ServerBridgeDtoType];
@@ -155,10 +165,28 @@ export const ServerBridgeDtoType = {
   REGULAR: 'REGULAR',
 } as const;
 
+export type ServerBridgeDtoStatus = typeof ServerBridgeDtoStatus[keyof typeof ServerBridgeDtoStatus];
+
+
+export const ServerBridgeDtoStatus = {
+  PENDING: 'PENDING',
+  OK: 'OK',
+  DOWN: 'DOWN',
+} as const;
+
 export interface ServerBridgeDto {
   /** @maxLength 255 */
-  id: string;
+  username: string;
+  /** @maxLength 512 */
+  name: string;
   type: ServerBridgeDtoType;
+  status: ServerBridgeDtoStatus;
+  /**
+     * @maxLength 255
+     * @nullable
+     */
+  plugin?: string | null;
+  manuallyStopped: boolean;
 }
 
 export interface ServerIntegrationDto {
@@ -171,13 +199,10 @@ export interface ServerIntegrationDto {
      * @nullable
      */
   updateTag?: string | null;
-  /**
-     * @maxLength 1024
-     * @nullable
-     */
-  installPath?: string | null;
-  /** @nullable */
-  disabled?: boolean | null;
+  globalInstall: boolean;
+  publicPackage: boolean;
+  private: boolean;
+  disabled: boolean;
 }
 
 export interface POSTServerMetricsRequestDto {

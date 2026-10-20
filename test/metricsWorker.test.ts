@@ -3,10 +3,38 @@ import type { API, Logging } from 'homebridge';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import { UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
 import type { ApiService } from '../src/services/api/apiService.js';
-import { RETRY_INITIAL_MS } from '../src/settings.js';
+import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 
-const CONFIG = { updateIntervalSeconds: 300, publishSystemInfo: false };
+const platformMetrics = vi.hoisted(() => ({ onBridgesChange: (): void => {} }));
+
+vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
+  UixPlatformMetrics: class {
+    constructor(_ui: unknown, _log: unknown, onBridgesChange: () => void) {
+      platformMetrics.onBridgesChange = onBridgesChange;
+    }
+
+    async start() {}
+    async stop() {}
+    get systemInfo() {
+      return Promise.resolve({});
+    }
+
+    get systemStatus() {
+      return Promise.resolve({});
+    }
+
+    get integrations() {
+      return Promise.resolve([]);
+    }
+
+    get bridges() {
+      return Promise.resolve([]);
+    }
+  },
+}));
+
+const CONFIG = { updateIntervalSeconds: 300, publishSystemInfo: false, publishBridges: true, maxEventReportsPerUpdateInterval: 2 };
 const INTERVAL_MS = CONFIG.updateIntervalSeconds * 1000;
 
 describe('MetricsWorker', () => {
@@ -102,5 +130,73 @@ describe('MetricsWorker', () => {
     await worker.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(api.getMetricsConfig).toHaveBeenCalledTimes(2);
+  });
+
+  describe('bridge event reports', () => {
+    /** Starts the worker and lets the first regular report go out. */
+    const started = async () => {
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+    };
+
+    it('reports a bridge change after the debounce, coalescing a burst, without moving the regular timer', async () => {
+      await started();
+
+      platformMetrics.onBridgesChange();
+      platformMetrics.onBridgesChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS - 1);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: [] }));
+
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS - BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(3);
+    });
+
+    it('drops events over the cap until the next regular report', async () => {
+      await started();
+
+      for (let i = 0; i < 3; i++) {
+        platformMetrics.onBridgesChange();
+        await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      }
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1 + CONFIG.maxEventReportsPerUpdateInterval);
+
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS - 3 * BRIDGE_EVENT_DEBOUNCE_MS); // regular report
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2 + CONFIG.maxEventReportsPerUpdateInterval);
+      platformMetrics.onBridgesChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(3 + CONFIG.maxEventReportsPerUpdateInterval);
+    });
+
+    it('sends no event report when bridges are not published or before the first config', async () => {
+      let resolveConfig!: (value: typeof CONFIG) => void;
+      api.getMetricsConfig.mockReturnValueOnce(new Promise((resolve) => (resolveConfig = resolve)));
+      await worker.start();
+      platformMetrics.onBridgesChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).not.toHaveBeenCalled();
+
+      resolveConfig({ ...CONFIG, publishBridges: false });
+      api.reportMetrics.mockResolvedValue({ ...CONFIG, publishBridges: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: undefined }));
+
+      platformMetrics.onBridgesChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing after stop(), even with an event pending', async () => {
+      await started();
+      platformMetrics.onBridgesChange();
+      await worker.stop();
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

@@ -4,10 +4,16 @@ import { PlatformMetrics } from './platformMetrics.js';
 import { UixPlatformMetrics } from './uixPlatformMetrics.js';
 import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
-import { GETServerMetricsConfigDto, ServerSystemInfoDto } from '../../services/api/_gen/homemanagerCloudAPI.js';
+import {
+  GETServerMetricsConfigDto,
+  ServerBridgeDto,
+  ServerIntegrationDto,
+  ServerSystemInfoDto,
+  ServerSystemStatusDto,
+} from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { ApiService } from '../../services/api/apiService.js';
 import { Backoff } from '../../util/backoff.js';
-import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
+import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
 
 export class MetricsWorker implements ISessionWorker {
   private _config?: GETServerMetricsConfigDto;
@@ -16,6 +22,9 @@ export class MetricsWorker implements ISessionWorker {
   private readonly _backoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
   /** Incremented on every start() and stop(), so a run still in flight from an older session cannot reschedule. */
   private _session = 0;
+  private _eventTimeout?: NodeJS.Timeout;
+  /** Event reports sent since the last regular report; capped by maxEventReportsPerUpdateInterval. */
+  private _eventReports = 0;
 
   constructor(
     private readonly _apiService: ApiService,
@@ -24,7 +33,6 @@ export class MetricsWorker implements ISessionWorker {
     private readonly _log: Logging,
   ) {}
 
-  /** Never throws: the config is fetched and metrics are reported in the background, retried with backoff. */
   async start(): Promise<void> {
     if (!this._platformUi) {
       this._log.warn('Metrics disabled: no supported management UI (e.g. Homebridge Config UI X) was found.');
@@ -32,23 +40,34 @@ export class MetricsWorker implements ISessionWorker {
     }
 
     if (this._platformUi instanceof UixPlatformUi) {
-      this._platformMetrics = new UixPlatformMetrics(this._platformUi);
+      this._platformMetrics = new UixPlatformMetrics(
+        this._platformUi,
+        this._log,
+        () => this._onBridgesChange(
+        ),
+      );
     } else {
       this._log.warn(`Metrics disabled: unsupported management UI ${this._platformUi.kind}.`);
       return;
     }
 
+    await this._platformMetrics.start();
     this._session++;
     // The server may hand out a different config after a relink.
     this._config = undefined;
+    this._eventReports = 0;
     this._backoff.reset();
     this._schedule(0);
   }
 
   async stop(): Promise<void> {
+    await this._platformMetrics?.stop();
+
     this._session++;
     clearTimeout(this._timeout);
     this._timeout = undefined;
+    clearTimeout(this._eventTimeout);
+    this._eventTimeout = undefined;
   }
 
   private _schedule(delayMs: number): void {
@@ -74,6 +93,7 @@ export class MetricsWorker implements ISessionWorker {
       }
 
       this._config = nextConfig;
+      this._eventReports = 0;
       this._backoff.reset();
       delayMs = nextConfig.updateIntervalSeconds * 1000;
     } catch (err) {
@@ -88,14 +108,67 @@ export class MetricsWorker implements ISessionWorker {
     this._schedule(delayMs);
   }
 
+  /** Bursts (a restart is down, pending, ok) are coalesced into one event report. */
+  private _onBridgesChange(): void {
+    clearTimeout(this._eventTimeout);
+    this._eventTimeout = setTimeout(() => void this._runEvent(), BRIDGE_EVENT_DEBOUNCE_MS);
+  }
+
+  /**
+   * Reports right away, outside the regular interval, which it does not move. Failures are not retried:
+   * the next regular report carries the same state.
+   */
+  private async _runEvent(): Promise<void> {
+    const session = this._session;
+    const config = this._config;
+    // Before the first config the regular report is about to run anyway. ?? 0: an older server omits the cap.
+    if (!config?.publishBridges || this._eventReports >= (config.maxEventReportsPerUpdateInterval ?? 0)) {
+      this._log.debug('Bridge change not reported right away; the next regular report includes it.');
+      return;
+    }
+
+    this._eventReports++;
+    try {
+      const nextConfig = await this._sendMetrics(config);
+      if (session === this._session) {
+        this._config = nextConfig;
+      }
+    } catch (err) {
+      if (session === this._session) {
+        this._log.warn(`Bridge event report failed (${String(err)}). The next regular report includes it.`);
+      }
+    }
+  }
+
   private async _sendMetrics(config: GETServerMetricsConfigDto): Promise<GETServerMetricsConfigDto> {
     let systemInfo: ServerSystemInfoDto | undefined;
-    if (config.publishSystemInfo && this._platformMetrics) {
-      systemInfo = await this._platformMetrics.systemInfo;
+    let systemStatus: ServerSystemStatusDto | undefined;
+    let integrations: ServerIntegrationDto[] | undefined;
+    let bridges: ServerBridgeDto[] | undefined;
+
+    if (this._platformMetrics) {
+      if (config.publishSystemInfo) {
+        systemInfo = await this._platformMetrics.systemInfo;
+      }
+
+      if (config.publishSystemStatus) {
+        systemStatus = await this._platformMetrics.systemStatus;
+      }
+
+      if (config.publishIntegrations) {
+        integrations = await this._platformMetrics.integrations;
+      }
+
+      if (config.publishBridges) {
+        bridges = await this._platformMetrics.bridges;
+      }
     }
 
     const res = await this._apiService.reportMetrics({
       systemInfo,
+      systemStatus,
+      integrations,
+      bridges,
     });
 
     this._log.debug(`Metrics reported successfully. Next report in ${res.updateIntervalSeconds}s.`);
