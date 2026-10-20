@@ -70,7 +70,7 @@ export class ApiService {
     try {
       return (await call(this._buildAuthHeaders(token))).data;
     } catch (err) {
-      if (!isAxiosError(err) || err.response?.status !== 401) {
+      if (!isAxiosError(err) || (err.response?.status !== 401 && err.response?.status !== 404)) {
         throw err;
       }
       return (await call(this._buildAuthHeaders(await this._tokens.rotateRejectedToken(token)))).data;
