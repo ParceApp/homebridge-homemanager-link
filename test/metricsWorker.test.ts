@@ -6,12 +6,13 @@ import type { ApiService } from '../src/services/api/apiService.js';
 import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 
-const platformMetrics = vi.hoisted(() => ({ onBridgesChange: (): void => {} }));
+const platformMetrics = vi.hoisted(() => ({ onBridgesChange: (): void => {}, onIntegrationsChange: (): void => {} }));
 
 vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
   UixPlatformMetrics: class {
-    constructor(_ui: unknown, _log: unknown, onBridgesChange: () => void) {
+    constructor(_ui: unknown, _log: unknown, onBridgesChange: () => void, onIntegrationsChange: () => void) {
       platformMetrics.onBridgesChange = onBridgesChange;
+      platformMetrics.onIntegrationsChange = onIntegrationsChange;
     }
 
     async start() {}
@@ -188,6 +189,25 @@ describe('MetricsWorker', () => {
       platformMetrics.onBridgesChange();
       await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports an integrations change only when integrations are published, coalesced with bridge changes', async () => {
+      api.reportMetrics.mockResolvedValue({ ...CONFIG, publishIntegrations: true });
+      await started();
+
+      platformMetrics.onIntegrationsChange();
+      platformMetrics.onBridgesChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ integrations: [] }));
+
+      // The regular report brings back a config that does not publish integrations.
+      api.reportMetrics.mockResolvedValue(CONFIG);
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+      const reports = api.reportMetrics.mock.calls.length;
+      platformMetrics.onIntegrationsChange();
+      await vi.advanceTimersByTimeAsync(BRIDGE_EVENT_DEBOUNCE_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(reports);
     });
 
     it('sends nothing after stop(), even with an event pending', async () => {

@@ -15,6 +15,8 @@ import { ApiService } from '../../services/api/apiService.js';
 import { Backoff } from '../../util/backoff.js';
 import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
 
+type EventKind = 'publishBridges' | 'publishIntegrations';
+
 export class MetricsWorker implements ISessionWorker {
   private _config?: GETServerMetricsConfigDto;
   private _platformMetrics?: PlatformMetrics;
@@ -25,6 +27,8 @@ export class MetricsWorker implements ISessionWorker {
   private _eventTimeout?: NodeJS.Timeout;
   /** Event reports sent since the last regular report; capped by maxEventReportsPerUpdateInterval. */
   private _eventReports = 0;
+  /** What changed since the last event report; only changes the server wants are worth reporting right away. */
+  private readonly _pendingEvents = new Set<EventKind>();
 
   constructor(
     private readonly _apiService: ApiService,
@@ -43,8 +47,8 @@ export class MetricsWorker implements ISessionWorker {
       this._platformMetrics = new UixPlatformMetrics(
         this._platformUi,
         this._log,
-        () => this._onBridgesChange(
-        ),
+        () => this._onChange('publishBridges'),
+        () => this._onChange('publishIntegrations'),
       );
     } else {
       this._log.warn(`Metrics disabled: unsupported management UI ${this._platformUi.kind}.`);
@@ -68,6 +72,7 @@ export class MetricsWorker implements ISessionWorker {
     this._timeout = undefined;
     clearTimeout(this._eventTimeout);
     this._eventTimeout = undefined;
+    this._pendingEvents.clear();
   }
 
   private _schedule(delayMs: number): void {
@@ -109,7 +114,8 @@ export class MetricsWorker implements ISessionWorker {
   }
 
   /** Bursts (a restart is down, pending, ok) are coalesced into one event report. */
-  private _onBridgesChange(): void {
+  private _onChange(kind: EventKind): void {
+    this._pendingEvents.add(kind);
     clearTimeout(this._eventTimeout);
     this._eventTimeout = setTimeout(() => void this._runEvent(), BRIDGE_EVENT_DEBOUNCE_MS);
   }
@@ -121,9 +127,11 @@ export class MetricsWorker implements ISessionWorker {
   private async _runEvent(): Promise<void> {
     const session = this._session;
     const config = this._config;
+    const kinds = [...this._pendingEvents];
+    this._pendingEvents.clear();
     // Before the first config the regular report is about to run anyway. ?? 0: an older server omits the cap.
-    if (!config?.publishBridges || this._eventReports >= (config.maxEventReportsPerUpdateInterval ?? 0)) {
-      this._log.debug('Bridge change not reported right away; the next regular report includes it.');
+    if (!config || !kinds.some((kind) => config[kind]) || this._eventReports >= (config.maxEventReportsPerUpdateInterval ?? 0)) {
+      this._log.debug('Change not reported right away; the next regular report includes it.');
       return;
     }
 
@@ -135,7 +143,7 @@ export class MetricsWorker implements ISessionWorker {
       }
     } catch (err) {
       if (session === this._session) {
-        this._log.warn(`Bridge event report failed (${String(err)}). The next regular report includes it.`);
+        this._log.warn(`Event report failed (${String(err)}). The next regular report includes it.`);
       }
     }
   }

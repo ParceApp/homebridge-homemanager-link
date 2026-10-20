@@ -22,6 +22,7 @@ import { Logging } from 'homebridge';
 
 const STATUS_POLL_INTERVAL_MS = 3_000;
 const SYSTEM_INFO_POLL_INTERVAL_MS = 60_000;
+const INTEGRATIONS_POLL_INTERVAL_MS = 10_000;
 const MAX_HISTORY_ENTRIES = 200;
 
 type HistoryKeys = 'cpuUsageHistory' | 'cpuUsageHistoryTimestamps' | 'memoryUsageHistory' | 'memoryUsageHistoryTimestamps';
@@ -29,16 +30,15 @@ type History = { values: number[]; timestamps: string[] };
 
 export class UixPlatformMetrics extends PlatformMetrics {
   private _latestSystemInfo?: ServerSystemInfoDto;
+  private _latestIntegrations?: ServerIntegrationDto[];
+  private _integrationsKey?: string;
   private _statusSocket?: StatusSocket;
   private _childBridgesStatusSocket?: ChildBridgesStatusSocket;
 
   private _mainBridge?: MainBridge;
-  /** Undefined until the child bridges socket delivered its first list. */
   private _childBridges?: ChildBridge[];
-  /** Serialized bridges last seen, to detect changes worth an event report. */
   private _bridgesKey?: string;
 
-  /** Latest polled cpu / ram / uptime values, served by systemStatus without hitting the UI. */
   private _latestStatus?: Omit<ServerSystemStatusDto, HistoryKeys>;
   private readonly _cpuHistory: History = { values: [], timestamps: [] };
   private readonly _memoryHistory: History = { values: [], timestamps: [] };
@@ -50,6 +50,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
     protected readonly _ui: UixPlatformUi,
     private readonly _log: Logging,
     private readonly _onBridgesChange: () => void,
+    private readonly _onIntegrationsChange: () => void,
   ) {
     super();
   }
@@ -73,9 +74,11 @@ export class UixPlatformMetrics extends PlatformMetrics {
 
     await this._pollSystemStatus().catch((err) => this._log.debug(`Initial system status not received: ${String(err)}`));
     await this._pollSystemInfo().catch((err) => this._log.debug(`Initial system info not received: ${String(err)}`));
+    await this._pollIntegrations().catch((err) => this._log.debug(`Initial integrations not received: ${String(err)}`));
     this._timers = [
       this._every(STATUS_POLL_INTERVAL_MS, 'System status', () => this._pollSystemStatus()),
       this._every(SYSTEM_INFO_POLL_INTERVAL_MS, 'System info', async () => await this._pollSystemInfo()),
+      this._every(INTEGRATIONS_POLL_INTERVAL_MS, 'Integrations', () => this._pollIntegrations()),
     ];
 
     await super.start();
@@ -87,6 +90,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
     this._timers.forEach(clearInterval);
     this._timers = [];
     this._latestSystemInfo = undefined;
+    this._latestIntegrations = undefined;
+    this._integrationsKey = undefined;
     this._latestStatus = undefined;
     for (const history of [this._cpuHistory, this._memoryHistory]) {
       history.values.length = 0;
@@ -110,10 +115,9 @@ export class UixPlatformMetrics extends PlatformMetrics {
   }
 
   get integrations(): Promise<ServerIntegrationDto[]> {
-    return this._checkIntegrations();
+    return this._getIntegrations();
   }
 
-  /** Never waits for the sockets: a snapshot that never arrives must not block the regular report. */
   get bridges(): Promise<ServerBridgeDto[]> {
     return Promise.resolve(this._toBridgeDtos());
   }
@@ -288,13 +292,28 @@ export class UixPlatformMetrics extends PlatformMetrics {
     };
   }
 
-  private async _checkIntegrations(): Promise<ServerIntegrationDto[]> {
+  private async _getIntegrations(): Promise<ServerIntegrationDto[]> {
+    if (!this._latestIntegrations) {
+      await this._pollIntegrations();
+    }
+    if (!this._latestIntegrations) {
+      throw new Error('Integrations are not available');
+    }
+
+    return this._latestIntegrations;
+  }
+
+  private async _pollIntegrations(): Promise<void> {
+    const session = this._session;
     const [plugins, homebridgePlugin] = await Promise.all([
       this._ui.getPlugins(),
       this._ui.getHomebridgeVersion(),
     ]);
+    if (session !== this._session) {
+      return;
+    }
 
-    return plugins.data.concat(homebridgePlugin.data).map((plugin) => ({
+    this._latestIntegrations = plugins.data.concat(homebridgePlugin.data).map((plugin) => ({
       packageName: plugin.name,
       disabled: plugin.disabled || false,
       globalInstall: plugin.globalInstall,
@@ -303,6 +322,17 @@ export class UixPlatformMetrics extends PlatformMetrics {
       publicPackage: plugin.publicPackage,
       updateTag: plugin.updateTag,
     } as ServerIntegrationDto));
+
+    const key = JSON.stringify(
+      this._latestIntegrations
+        .map((integration) => [integration.packageName, integration.installedVersion, integration.updateTag ?? ''])
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    const changed = this._integrationsKey !== undefined && key !== this._integrationsKey;
+    this._integrationsKey = key;
+    if (changed) {
+      this._onIntegrationsChange();
+    }
   }
 
   private async _getOperatingSystem(): Promise<ServerSystemInfoDtoOsType> {
@@ -366,6 +396,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
     }
     history.values.push(value);
     history.timestamps.push(timestamp);
+
     if (history.values.length > MAX_HISTORY_ENTRIES) {
       history.values.shift();
       history.timestamps.shift();

@@ -44,7 +44,7 @@ describe('UixPlatformMetrics bridges', () => {
       getStatusSocket: vi.fn().mockResolvedValue(statusSocket),
       getChildBridgesStatusSocket: vi.fn().mockResolvedValue(childSocket),
     }) as UixPlatformUi;
-    return new UixPlatformMetrics(ui, log, onBridgesChange);
+    return new UixPlatformMetrics(ui, log, onBridgesChange, vi.fn());
   };
 
   beforeEach(() => {
@@ -119,7 +119,7 @@ describe('UixPlatformMetrics system status', () => {
       getStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => ({}))),
       getChildBridgesStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => [])),
     }) as UixPlatformUi;
-    metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn());
+    metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn(), vi.fn());
   });
 
   afterEach(async () => {
@@ -174,5 +174,86 @@ describe('UixPlatformMetrics system status', () => {
     getServerInformation.mockRejectedValue(new Error('boom'));
     await vi.advanceTimersByTimeAsync(60_000);
     expect((await metrics.systemInfo).currentNodeVersion).toBe('v2');
+  });
+});
+
+describe('UixPlatformMetrics integrations', () => {
+  const plugin = (name: string, installedVersion: string, extra = {}) => ({
+    name, installedVersion, disabled: false, globalInstall: true, private: false, publicPackage: true, ...extra,
+  });
+  const getPlugins = vi.fn();
+  const getHomebridgeVersion = vi.fn();
+  const onIntegrationsChange = vi.fn();
+  let metrics: UixPlatformMetrics;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    getPlugins.mockReset().mockResolvedValue({ data: [plugin('homebridge-hue', '1.0.0')] });
+    getHomebridgeVersion.mockReset().mockResolvedValue({ data: plugin('homebridge', '2.0.0') });
+    onIntegrationsChange.mockReset();
+    const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
+      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      getCpuStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getRamStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getUptimeStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getNodeJs: vi.fn().mockResolvedValue({ data: {} }),
+      getServerInformation: vi.fn().mockResolvedValue({ data: {} }),
+      getPlugins,
+      getHomebridgeVersion,
+      getStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => ({}))),
+      getChildBridgesStatusSocket: vi.fn().mockResolvedValue(fakeSocket(async () => [])),
+    }) as UixPlatformUi;
+    metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn(), onIntegrationsChange);
+    await metrics.start();
+  });
+
+  afterEach(async () => {
+    await metrics.stop();
+    vi.useRealTimers();
+  });
+
+  it('serves integrations from the cache and treats the first poll as a baseline', async () => {
+    const integrations = await metrics.integrations;
+    await metrics.integrations;
+    expect(integrations.map((i) => i.packageName)).toEqual(['homebridge-hue', 'homebridge']);
+    expect(getPlugins).toHaveBeenCalledTimes(1);
+    expect(onIntegrationsChange).not.toHaveBeenCalled();
+  });
+
+  it('signals a changed version, an added and a removed integration, every 10s', async () => {
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(getPlugins).toHaveBeenCalledTimes(1);
+
+    getPlugins.mockResolvedValue({ data: [plugin('homebridge-hue', '1.1.0')] });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onIntegrationsChange).toHaveBeenCalledTimes(1);
+    expect((await metrics.integrations)[0].installedVersion).toBe('1.1.0');
+
+    getPlugins.mockResolvedValue({ data: [plugin('homebridge-hue', '1.1.0'), plugin('homebridge-new', '0.1.0')] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onIntegrationsChange).toHaveBeenCalledTimes(2);
+
+    getPlugins.mockResolvedValue({ data: [plugin('homebridge-new', '0.1.0')] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onIntegrationsChange).toHaveBeenCalledTimes(3);
+  });
+
+  it('refreshes silently for unreported fields and for identical polls', async () => {
+    getPlugins.mockResolvedValue({ data: [plugin('homebridge-hue', '1.0.0', { disabled: true })] });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onIntegrationsChange).not.toHaveBeenCalled();
+    expect((await metrics.integrations)[0]).toMatchObject({ disabled: true });
+  });
+
+  it('keeps the last list when a poll fails and stops polling after stop()', async () => {
+    getPlugins.mockRejectedValue(new Error('boom'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await metrics.integrations).toHaveLength(2);
+    expect(onIntegrationsChange).not.toHaveBeenCalled();
+
+    await metrics.stop();
+    getPlugins.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(getPlugins).not.toHaveBeenCalled();
   });
 });

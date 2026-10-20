@@ -260,14 +260,7 @@ export class UixPlatformUi implements PlatformUi {
     });
   }
 
-  async getChildBridges() {
-    return axios.get<ChildBridge[]>(`${this.endpoint.baseUrl}/api/status/homebridge/child-bridges`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
+  // TODO: fix edge case where uix has been restarted and tokens are invalid
   async getStatusSocket(): Promise<StatusSocket> {
     return io(`${this.endpoint.baseUrl}/status?token=${await this.getServiceToken()}`, {
       autoConnect: false,
