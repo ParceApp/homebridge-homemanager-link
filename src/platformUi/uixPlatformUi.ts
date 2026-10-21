@@ -8,8 +8,8 @@ import axios from 'axios';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
-import { io } from 'socket.io-client';
-import { Socket } from 'socket.io-client';
+import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
+import { Agent } from 'node:https';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -154,13 +154,16 @@ export class UixPlatformUi implements PlatformUi {
   readonly kind = 'UIX';
   private _token?: string;
   private _tokenExp = 0;
+  private readonly _httpsAgent: Agent;
 
   private constructor(
     readonly endpoint: PlatformUiEndpoint,
     // shortcut: a secret rotated while Homebridge runs needs a restart
     private readonly _secretKey: string,
     private readonly _bridgeConfig: UixBridgeConfig,
-  ) {}
+  ) {
+    this._httpsAgent = new Agent({ rejectUnauthorized: endpoint.rejectUnauthorized });
+  }
 
   static fromStoragePath(storagePath: string): UixPlatformUi | undefined {
     const config = readJson<UixConfig>(path.join(storagePath, 'config.json'));
@@ -204,75 +207,60 @@ export class UixPlatformUi implements PlatformUi {
     return this._token;
   }
 
-  async getCpuStatus() {
-    return axios.get<CpuStatus>(`${this.endpoint.baseUrl}/api/status/cpu`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
+  getCpuStatus() {
+    return this._get<CpuStatus>('/api/status/cpu');
+  }
+
+  getRamStatus() {
+    return this._get<RamStatus>('/api/status/ram');
+  }
+
+  getUptimeStatus() {
+    return this._get<UptimeStatus>('/api/status/uptime');
+  }
+
+  getServerInformation() {
+    return this._get<ServerInformationStatus>('/api/status/server-information');
+  }
+
+  getNodeJs() {
+    return this._get<NodeJsStatus>('/api/status/nodejs');
+  }
+
+  getHomebridgeVersion() {
+    return this._get<Integration>('/api/status/homebridge-version');
+  }
+
+  getPlugins() {
+    return this._get<Integration[]>('/api/plugins');
+  }
+
+  getStatusSocket(): StatusSocket {
+    return io(`${this.endpoint.baseUrl}/status`, this._socketOptions());
+  }
+
+  getChildBridgesStatusSocket(): ChildBridgesStatusSocket {
+    return io(`${this.endpoint.baseUrl}/child-bridges`, this._socketOptions());
+  }
+
+  private async _get<T>(apiPath: string) {
+    return axios.get<T>(`${this.endpoint.baseUrl}${apiPath}`, {
+      headers: { Authorization: `Bearer ${await this.getServiceToken()}` },
+      httpsAgent: this._httpsAgent,
     });
   }
 
-  async getRamStatus() {
-    return axios.get<RamStatus>(`${this.endpoint.baseUrl}/api/status/ram`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  async getUptimeStatus() {
-    return axios.get<UptimeStatus>(`${this.endpoint.baseUrl}/api/status/uptime`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  async getServerInformation() {
-    return axios.get<ServerInformationStatus>(`${this.endpoint.baseUrl}/api/status/server-information`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  async getNodeJs() {
-    return axios.get<NodeJsStatus>(`${this.endpoint.baseUrl}/api/status/nodejs`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  async getHomebridgeVersion() {
-    return axios.get<Integration >(`${this.endpoint.baseUrl}/api/status/homebridge-version`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  async getPlugins() {
-    return axios.get<Integration[]>(`${this.endpoint.baseUrl}/api/plugins`, {
-      headers: {
-        Authorization: `Bearer ${await this.getServiceToken()}`,
-      },
-    });
-  }
-
-  // TODO: fix edge case where uix has been restarted and tokens are invalid
-  async getStatusSocket(): Promise<StatusSocket> {
-    return io(`${this.endpoint.baseUrl}/status?token=${await this.getServiceToken()}`, {
+  /** The UI checks the handshake token on every message, so each (re)connect must carry a fresh one, not a URL-baked one. */
+  private _socketOptions(): Partial<ManagerOptions & SocketOptions> {
+    return {
       autoConnect: false,
-    });
+      rejectUnauthorized: this.endpoint.rejectUnauthorized,
+      auth: (cb) => {
+        this.getServiceToken().then((token) => cb({ token }), () => cb({}));
+      },
+    };
   }
 
-  async getChildBridgesStatusSocket(): Promise<ChildBridgesStatusSocket> {
-    return io(`${this.endpoint.baseUrl}/child-bridges?token=${await this.getServiceToken()}`, {
-      autoConnect: false,
-    });
-  }
- 
   static uptimeToIsoStrings(uptime: UptimeStatus): { systemUpSince: string; processUpSince: string } | undefined {
     if (!uptime.time) {
       return;

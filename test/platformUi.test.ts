@@ -84,6 +84,20 @@ describe('UixPlatformUi', () => {
     vi.advanceTimersByTime(20_000);
     expect(await ui.getServiceToken()).not.toBe(token);
   });
+
+  it('hands sockets the current token on every handshake instead of baking it into the URL', async () => {
+    vi.useFakeTimers();
+    write({ port: 8581 });
+    const ui = resolvePlatformUi(dir) as UixPlatformUi;
+    const socket = ui.getStatusSocket();
+    const handshakeToken = () => new Promise<unknown>((resolve) =>
+      (socket.auth as (cb: (data: object) => void) => void)((data) => resolve((data as { token: string }).token)));
+
+    expect(socket.io.opts.query).toBeUndefined();
+    expect(await handshakeToken()).toBe(await ui.getServiceToken());
+    vi.advanceTimersByTime(40_000);
+    expect(await handshakeToken()).toBe(await ui.getServiceToken());
+  });
 });
 
 describe('MetricsWorker platform support', () => {
