@@ -19,11 +19,15 @@ import {
   ServerSystemStatusDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { Logging } from 'homebridge';
+import { Backoff } from '../../util/backoff.js';
+import type { Socket } from 'socket.io-client';
 
 const STATUS_POLL_INTERVAL_MS = 3_000;
 const SYSTEM_INFO_POLL_INTERVAL_MS = 60_000;
 const INTEGRATIONS_POLL_INTERVAL_MS = 10_000;
 const MAX_HISTORY_ENTRIES = 200;
+const SOCKET_RECONNECT_INITIAL_MS = 1_000;
+const SOCKET_RECONNECT_MAX_MS = 60_000;
 
 type HistoryKeys = 'cpuUsageHistory' | 'cpuUsageHistoryTimestamps' | 'memoryUsageHistory' | 'memoryUsageHistoryTimestamps';
 type History = { values: number[]; timestamps: string[] };
@@ -58,19 +62,22 @@ export class UixPlatformMetrics extends PlatformMetrics {
   async start(): Promise<void> {
     this._session++;
 
-    this._statusSocket = await this._ui.getStatusSocket();
-    this._statusSocket.connect();
+    const session = this._session;
+    this._statusSocket = this._ui.getStatusSocket();
     this._statusSocket.on('homebridge-status', this._onHomebridgeStatusUpdate);
     this._statusSocket.on('connect_error', this._onHomebridgeStatusSocketConnectionError);
-    this._statusSocket.emit('monitor-server-status');
+    this._watch(this._statusSocket, session, 'Homebridge status', async (socket) => {
+      socket.emit('monitor-server-status');
+      this._onHomebridgeStatusUpdate(await socket.emitWithAck('get-homebridge-status'));
+    });
 
-    this._childBridgesStatusSocket = await this._ui.getChildBridgesStatusSocket();
-    this._childBridgesStatusSocket.connect();
+    this._childBridgesStatusSocket = this._ui.getChildBridgesStatusSocket();
     this._childBridgesStatusSocket.on('child-bridge-status-update', this._onChildBridgesStatusUpdate);
     this._childBridgesStatusSocket.on('connect_error', this._onChildBridgesStatusSocketConnectionError);
-    this._childBridgesStatusSocket.emit('monitor-child-bridge-status');
-    // emitWithAck rejects when stop() disconnects mid-snapshot; unhandled, that would kill the Homebridge process.
-    this._initialSocketUpdates().catch((err) => this._log.debug(`Initial bridge status not received: ${String(err)}`));
+    this._watch(this._childBridgesStatusSocket, session, 'Child bridges status', async (socket) => {
+      socket.emit('monitor-child-bridge-status');
+      this._onChildBridgesStatusUpdate(await socket.emitWithAck('get-homebridge-child-bridge-status'));
+    });
 
     await this._pollSystemStatus().catch((err) => this._log.debug(`Initial system status not received: ${String(err)}`));
     await this._pollSystemInfo().catch((err) => this._log.debug(`Initial system info not received: ${String(err)}`));
@@ -122,14 +129,37 @@ export class UixPlatformMetrics extends PlatformMetrics {
     return Promise.resolve(this._toBridgeDtos());
   }
 
-  private async _initialSocketUpdates(): Promise<void> {
-    const statusSocket = this._statusSocket;
-    const childBridgesSocket = this._childBridgesStatusSocket;
-    if (!statusSocket || !childBridgesSocket) {
-      return;
-    }
-    this._onHomebridgeStatusUpdate(await statusSocket.emitWithAck('get-homebridge-status'));
-    this._onChildBridgesStatusUpdate(await childBridgesSocket.emitWithAck('get-homebridge-child-bridge-status'));
+  /**
+   * Subscribes on every connect: a reconnect lands on a fresh server-side socket without our subscription.
+   * The UI drops sockets whose token fails its check ('io server disconnect'), which socket.io never retries itself.
+   */
+  private _watch<S extends Socket>(
+    socket: S,
+    session: number,
+    what: string,
+    subscribe: (socket: S) => Promise<void>,
+  ): void {
+    const backoff = new Backoff(SOCKET_RECONNECT_INITIAL_MS, SOCKET_RECONNECT_MAX_MS);
+    // Only reserved lifecycle events here, which both socket types share.
+    const lifecycle: Socket = socket;
+    lifecycle.on('connect', () => {
+      backoff.reset();
+      // emitWithAck rejects when stop() disconnects mid-snapshot; unhandled, that would kill the Homebridge process.
+      subscribe(socket).catch((err) => this._log.debug(`${what} snapshot not received: ${String(err)}`));
+    });
+    lifecycle.on('disconnect', (reason) => {
+      if (reason !== 'io server disconnect' || session !== this._session) {
+        return;
+      }
+      const delay = backoff.next();
+      this._log.debug(`${what} socket closed by the UI, reconnecting in ${delay} ms`);
+      setTimeout(() => {
+        if (session === this._session) {
+          socket.connect();
+        }
+      }, delay).unref();
+    });
+    socket.connect();
   }
 
   private readonly _onHomebridgeStatusSocketConnectionError = (err: Error): void => {

@@ -28,6 +28,7 @@
     "build": "rimraf ./dist && tsc && npm run plugin-ui",
     "plugin-ui": "node -e \"const fs = require('fs'); fs.mkdirSync('./dist/homebridge-ui/public', { recursive: true }); fs.copyFileSync('./src/homebridge-ui/public/index.html', './dist/homebridge-ui/public/index.html');\"",
     "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
     "prepublish-only": "npm run lint && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",

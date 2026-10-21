@@ -21,8 +21,8 @@ Press **Unlink Server** on the status page. The plugin revokes its cloud token a
 
 ## Configuration
 
-| Option | Default | Description |
-| --- | --- | --- |
+| Option       | Default                             | Description                                                                                  |
+|--------------|-------------------------------------|----------------------------------------------------------------------------------------------|
 | `apiBaseUrl` | `https://api.homemanager-app.de/v1` | Cloud API URL. Must use https; plain http is only accepted for localhost during development. |
 
 Credentials are stored in `<homebridge storage>/homemanager/credentials.json` with owner-only permissions.
