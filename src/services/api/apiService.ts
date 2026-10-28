@@ -1,4 +1,4 @@
-import { getHomemanagerCloudAPI, POSTServerMetricsRequestDto } from './_gen/homemanagerCloudAPI.js';
+import { getHomemanagerCloudAPI, ReportServerMetricsRequestDto } from './_gen/homemanagerCloudAPI.js';
 import axios, { AxiosInstance, AxiosResponse, isAxiosError } from 'axios';
 import { HTTP_TIMEOUT_MS } from '../../settings.js';
 
@@ -54,7 +54,7 @@ export class ApiService {
     return this._authed((headers) => this._apiClient.serversMeControllerGetMetricsConfigV1({ headers }));
   }
 
-  reportMetrics(metrics: POSTServerMetricsRequestDto) {
+  reportMetrics(metrics: ReportServerMetricsRequestDto) {
     return this._authed((headers) => this._apiClient.serversMeControllerReportMetricsV1(metrics, { headers }));
   }
 

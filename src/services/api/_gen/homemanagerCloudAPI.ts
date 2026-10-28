@@ -16,19 +16,19 @@ export interface ServerAuthTokenPairDto {
   refreshToken: string;
 }
 
-export interface POSTClaimServerDto {
+export interface ClaimServerResponseDto {
   tokens: ServerAuthTokenPairDto;
 }
 
-export interface POSTUnlinkServerRequestDto {
+export interface UnlinkServerRequestDto {
   refreshToken: string;
 }
 
-export interface POSTRefreshTokenRequestDto {
+export interface RefreshTokenRequestDto {
   refreshToken: string;
 }
 
-export interface GETServerMetricsConfigDto {
+export interface ServerMetricsConfigDto {
   publishSystemInfo: boolean;
   publishSystemStatus: boolean;
   publishIntegrations: boolean;
@@ -205,7 +205,7 @@ export interface ServerIntegrationDto {
   disabled: boolean;
 }
 
-export interface POSTServerMetricsRequestDto {
+export interface ReportServerMetricsRequestDto {
   systemInfo?: ServerSystemInfoDto;
   systemStatus?: ServerSystemStatusDto;
   /** @maxItems 500 */
@@ -221,7 +221,7 @@ export const getHomemanagerCloudAPI = (axiosInstance: AxiosInstance = axios) => 
  */
 const serverAuthControllerClaimServerV1 = (
      options?: AxiosRequestConfig
- ): Promise<AxiosResponse<POSTClaimServerDto>> => {
+ ): Promise<AxiosResponse<ClaimServerResponseDto>> => {
     return axiosInstance.post(
       `/v1/auth/server/claim`,
       undefined,options
@@ -245,11 +245,11 @@ const getServerAuthControllerClaimServerV1Url = () => {
  * @summary Unlink a server
  */
 const serverAuthControllerUnlinkServerV1 = (
-    pOSTUnlinkServerRequestDto: POSTUnlinkServerRequestDto, options?: AxiosRequestConfig
+    unlinkServerRequestDto: UnlinkServerRequestDto, options?: AxiosRequestConfig
  ): Promise<AxiosResponse<void>> => {
     return axiosInstance.post(
       `/v1/auth/server/unlink`,
-      pOSTUnlinkServerRequestDto,options
+      unlinkServerRequestDto,options
     );
   }
 const getServerAuthControllerUnlinkServerV1Url = () => {
@@ -269,11 +269,11 @@ const getServerAuthControllerUnlinkServerV1Url = () => {
  * @summary Refresh token
  */
 const serverAuthControllerRefreshTokenV1 = (
-    pOSTRefreshTokenRequestDto: POSTRefreshTokenRequestDto, options?: AxiosRequestConfig
+    refreshTokenRequestDto: RefreshTokenRequestDto, options?: AxiosRequestConfig
  ): Promise<AxiosResponse<ServerAuthTokenPairDto>> => {
     return axiosInstance.post(
       `/v1/auth/server/token`,
-      pOSTRefreshTokenRequestDto,options
+      refreshTokenRequestDto,options
     );
   }
 const getServerAuthControllerRefreshTokenV1Url = () => {
@@ -294,7 +294,7 @@ const getServerAuthControllerRefreshTokenV1Url = () => {
  */
 const serversMeControllerGetMetricsConfigV1 = (
      options?: AxiosRequestConfig
- ): Promise<AxiosResponse<GETServerMetricsConfigDto>> => {
+ ): Promise<AxiosResponse<ServerMetricsConfigDto>> => {
     return axiosInstance.get(
       `/v1/servers/me/metrics/config`,options
     );
@@ -317,11 +317,11 @@ const getServersMeControllerGetMetricsConfigV1Url = () => {
  * @summary Report server metrics
  */
 const serversMeControllerReportMetricsV1 = (
-    pOSTServerMetricsRequestDto: POSTServerMetricsRequestDto, options?: AxiosRequestConfig
- ): Promise<AxiosResponse<GETServerMetricsConfigDto>> => {
+    reportServerMetricsRequestDto: ReportServerMetricsRequestDto, options?: AxiosRequestConfig
+ ): Promise<AxiosResponse<ServerMetricsConfigDto>> => {
     return axiosInstance.post(
       `/v1/servers/me/metrics`,
-      pOSTServerMetricsRequestDto,options
+      reportServerMetricsRequestDto,options
     );
   }
 const getServersMeControllerReportMetricsV1Url = () => {
@@ -338,8 +338,8 @@ const getServersMeControllerReportMetricsV1Url = () => {
 }
 
 return {serverAuthControllerClaimServerV1,serverAuthControllerUnlinkServerV1,serverAuthControllerRefreshTokenV1,serversMeControllerGetMetricsConfigV1,serversMeControllerReportMetricsV1,getServerAuthControllerClaimServerV1Url,getServerAuthControllerUnlinkServerV1Url,getServerAuthControllerRefreshTokenV1Url,getServersMeControllerGetMetricsConfigV1Url,getServersMeControllerReportMetricsV1Url}};
-export type ServerAuthControllerClaimServerV1Result = AxiosResponse<POSTClaimServerDto>
+export type ServerAuthControllerClaimServerV1Result = AxiosResponse<ClaimServerResponseDto>
 export type ServerAuthControllerUnlinkServerV1Result = AxiosResponse<void>
 export type ServerAuthControllerRefreshTokenV1Result = AxiosResponse<ServerAuthTokenPairDto>
-export type ServersMeControllerGetMetricsConfigV1Result = AxiosResponse<GETServerMetricsConfigDto>
-export type ServersMeControllerReportMetricsV1Result = AxiosResponse<GETServerMetricsConfigDto>
+export type ServersMeControllerGetMetricsConfigV1Result = AxiosResponse<ServerMetricsConfigDto>
+export type ServersMeControllerReportMetricsV1Result = AxiosResponse<ServerMetricsConfigDto>

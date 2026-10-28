@@ -5,7 +5,7 @@ import { UixPlatformMetrics } from './uixPlatformMetrics.js';
 import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
 import {
-  GETServerMetricsConfigDto,
+  ServerMetricsConfigDto,
   ServerBridgeDto,
   ServerIntegrationDto,
   ServerSystemInfoDto,
@@ -18,7 +18,7 @@ import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../
 type EventKind = 'publishBridges' | 'publishIntegrations';
 
 export class MetricsWorker implements ISessionWorker {
-  private _config?: GETServerMetricsConfigDto;
+  private _config?: ServerMetricsConfigDto;
   private _platformMetrics?: PlatformMetrics;
   private _timeout?: NodeJS.Timeout;
   private readonly _backoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
@@ -148,7 +148,7 @@ export class MetricsWorker implements ISessionWorker {
     }
   }
 
-  private async _sendMetrics(config: GETServerMetricsConfigDto): Promise<GETServerMetricsConfigDto> {
+  private async _sendMetrics(config: ServerMetricsConfigDto): Promise<ServerMetricsConfigDto> {
     let systemInfo: ServerSystemInfoDto | undefined;
     let systemStatus: ServerSystemStatusDto | undefined;
     let integrations: ServerIntegrationDto[] | undefined;
