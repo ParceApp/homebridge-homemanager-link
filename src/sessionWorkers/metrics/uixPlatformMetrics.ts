@@ -73,7 +73,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
     });
 
     this._childBridgesStatusSocket = this._ui.getChildBridgesStatusSocket();
-    this._childBridgesStatusSocket.on('child-bridge-status-update', this._onChildBridgesStatusUpdate);
+    this._childBridgesStatusSocket.on('child-bridge-status-update', this._onChildBridgesSingleStatusUpdate);
     this._childBridgesStatusSocket.on('connect_error', this._onChildBridgesStatusSocketConnectionError);
     this._watch(this._childBridgesStatusSocket, session, 'Child bridges status', async (socket) => {
       socket.emit('monitor-child-bridge-status');
@@ -173,6 +173,20 @@ export class UixPlatformMetrics extends PlatformMetrics {
 
   private readonly _onHomebridgeStatusUpdate = (status: MainBridge): void => {
     this._mainBridge = status;
+    this._checkBridgesChanged();
+  };
+
+  /**
+   * Update one child bridge in the list, or add it if not present. The UI sends a full list on connect, then single updates.
+   * @param bridgeUpdate
+   */
+  private readonly _onChildBridgesSingleStatusUpdate = (bridgeUpdate: ChildBridge): void => {
+    const existingIndex = this._childBridges?.findIndex((bridge) => bridge.username === bridgeUpdate.username);
+    if (existingIndex !== undefined && existingIndex >= 0 && this._childBridges) {
+      this._childBridges[existingIndex] = bridgeUpdate;
+    } else {
+      this._childBridges = [...(this._childBridges ?? []), bridgeUpdate];
+    }
     this._checkBridgesChanged();
   };
 

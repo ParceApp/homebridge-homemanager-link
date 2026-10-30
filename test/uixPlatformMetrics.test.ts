@@ -74,18 +74,15 @@ describe('UixPlatformMetrics bridges', () => {
     await metrics.start();
     await new Promise((resolve) => setImmediate(resolve));
 
-    childSocket.push('child-bridge-status-update', [{ ...CHILD, paired: false }]);
-    childSocket.push('child-bridge-status-update', [{ ...CHILD, paired: false }]);
+    childSocket.push('child-bridge-status-update', { ...CHILD, paired: false });
+    childSocket.push('child-bridge-status-update', { ...CHILD, paired: false });
     expect(onBridgesChange).not.toHaveBeenCalled();
 
-    childSocket.push('child-bridge-status-update', [{ ...CHILD, status: 'down', manuallyStopped: true }]);
+    childSocket.push('child-bridge-status-update', { ...CHILD, status: 'down', manuallyStopped: true });
     expect(onBridgesChange).toHaveBeenCalledTimes(1);
 
     statusSocket.push('homebridge-status', { status: 'pending' });
     expect(onBridgesChange).toHaveBeenCalledTimes(2);
-
-    childSocket.push('child-bridge-status-update', []);
-    expect(onBridgesChange).toHaveBeenCalledTimes(3);
   });
 
   it('does not reject unhandled when the snapshot fails because stop() disconnected', async () => {

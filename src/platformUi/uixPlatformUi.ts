@@ -139,7 +139,8 @@ export type StatusBridgesClientToServerEvents = {
 export type StatusSocket = Socket<StatusServerToClientEvents, StatusBridgesClientToServerEvents>;
 
 export type ChildBridgesServerToClientEvents = {
-  'child-bridge-status-update': (bridges: ChildBridge[]) => void;
+  // Returns either all child bridges or a single child bridge,
+  'child-bridge-status-update': (bridges: ChildBridge) => void;
 }
 
 export type ChildBridgesClientToServerEvents = {
