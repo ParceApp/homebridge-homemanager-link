@@ -44,7 +44,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
   private _bridgesKey?: string;
 
   private _latestStatus?: Omit<ServerSystemStatusDto, HistoryKeys>;
-  private readonly _cpuHistory: History = { values: [], timestamps: [] };
+  private readonly _cpuLoadHistory: History = { values: [], timestamps: [] };
+  private readonly _cpuTemperatureHistory: History = { values: [], timestamps: [] };
   private readonly _memoryHistory: History = { values: [], timestamps: [] };
   private _timers: NodeJS.Timeout[] = [];
   /** Incremented on every start() and stop(), so a poll still in flight from an older session drops its result. */
@@ -100,7 +101,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
     this._latestIntegrations = undefined;
     this._integrationsKey = undefined;
     this._latestStatus = undefined;
-    for (const history of [this._cpuHistory, this._memoryHistory]) {
+    for (const history of [this._cpuLoadHistory, this._cpuTemperatureHistory, this._memoryHistory]) {
       history.values.length = 0;
       history.timestamps.length = 0;
     }
@@ -217,7 +218,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
         status: bridge.status.toUpperCase() as ServerBridgeDtoStatus,
         plugin: bridge.plugin ?? null,
         manuallyStopped: bridge.manuallyStopped,
-      }))
+        pid: bridge.pid,
+      } as ServerBridgeDto))
       .sort((a, b) => a.username.localeCompare(b.username));
   }
 
@@ -247,8 +249,10 @@ export class UixPlatformMetrics extends PlatformMetrics {
 
     return {
       ...this._latestStatus,
-      cpuUsageHistory: [...this._cpuHistory.values],
-      cpuUsageHistoryTimestamps: [...this._cpuHistory.timestamps],
+      cpuUsageHistory: [...this._cpuLoadHistory.values],
+      cpuUsageHistoryTimestamps: [...this._cpuLoadHistory.timestamps],
+      cpuTemperatureHistory: [...this._cpuTemperatureHistory.values],
+      cpuTemperatureHistoryTimestamps: [...this._cpuTemperatureHistory.timestamps],
       memoryUsageHistory: [...this._memoryHistory.values],
       memoryUsageHistoryTimestamps: [...this._memoryHistory.timestamps],
     };
@@ -268,18 +272,20 @@ export class UixPlatformMetrics extends PlatformMetrics {
     const cpuUsage = cpuStatus.data.currentLoad != null
       ? cpuStatus.data.currentLoad / 100
       : null;
+    const cpuTemperature = cpuStatus.data.cpuTemperature?.main ?? null;
     const memoryUsage = ramStatus.data.mem && ramStatus.data.mem.total > 0
       ? ramStatus.data.mem.active / ramStatus.data.mem.total
       : null;
     const uptime = UixPlatformUi.uptimeToIsoStrings(uptimeStatus.data);
 
     const now = new Date().toISOString();
-    UixPlatformMetrics._recordHistory(this._cpuHistory, cpuUsage, now);
+    UixPlatformMetrics._recordHistory(this._cpuLoadHistory, cpuUsage, now);
     UixPlatformMetrics._recordHistory(this._memoryHistory, memoryUsage, now);
+    UixPlatformMetrics._recordHistory(this._cpuTemperatureHistory, cpuTemperature, now);
 
     this._latestStatus = {
       cpuUsage: cpuUsage,
-      cpuTemperature: cpuStatus.data.cpuTemperature?.main,
+      cpuTemperature: cpuTemperature,
       cpuTemperatureUnit: 'CELSIUS',
       memoryTotalMb: ramStatus.data.mem?.total,
       memoryFreeMb: ramStatus.data.mem?.free,
@@ -343,6 +349,9 @@ export class UixPlatformMetrics extends PlatformMetrics {
       return;
     }
 
+    this._ui.reloadConfig();
+    const showBetasFor = new Set(this._ui.platformConfig?.plugins?.showBetasFor ?? []);
+
     this._latestIntegrations = plugins.data.concat(homebridgePlugin.data).map((plugin) => ({
       packageName: plugin.name,
       disabled: plugin.disabled || false,
@@ -351,6 +360,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
       private: plugin.private,
       publicPackage: plugin.publicPackage,
       updateTag: plugin.updateTag,
+      preferBetas: showBetasFor.has(plugin.name),
     } as ServerIntegrationDto));
 
     const key = JSON.stringify(

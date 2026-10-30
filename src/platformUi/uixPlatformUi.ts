@@ -24,7 +24,12 @@ type UixPlatformConfig = {
   host?: string;
   port?: number;
   ssl?: { key?: string; cert?: string; pfx?: string; selfSigned?: boolean };
+  plugins?: UixPlatformPluginConfig;
 };
+
+type UixPlatformPluginConfig = {
+  showBetasFor?: string[];
+}
 
 type UixBridgeConfig = {
   name: string,
@@ -95,7 +100,6 @@ export type Integration = {
   publicPackage: boolean;
   globalInstall: boolean;
   installedVersion: string;
-  installPath?: string;
   updateTag?: string | null;
 }
 
@@ -107,6 +111,7 @@ export type ChildBridge = {
   identifier: string;
   manuallyStopped: boolean;
   paired?: boolean | null;
+  pid?: number;
 }
 
 export type MainBridge = {
@@ -115,7 +120,7 @@ export type MainBridge = {
 }
 
 /** A main or child bridge in one shape; see UixPlatformUi.toBridge for the main bridge. */
-export type Bridge = Pick<ChildBridge, 'status' | 'username' | 'name' | 'paired' | 'manuallyStopped'> & {
+export type Bridge = Pick<ChildBridge, 'status' | 'username' | 'name' | 'paired' | 'manuallyStopped' | 'pid'> & {
   type: 'main' | 'child';
   plugin?: string;
 }
@@ -154,35 +159,66 @@ export class UixPlatformUi implements PlatformUi {
   readonly kind = 'UIX';
   private _token?: string;
   private _tokenExp = 0;
+  private _platformConfig?: UixPlatformConfig;
   private readonly _httpsAgent: Agent;
 
   private constructor(
     readonly endpoint: PlatformUiEndpoint,
     // shortcut: a secret rotated while Homebridge runs needs a restart
     private readonly _secretKey: string,
-    private readonly _bridgeConfig: UixBridgeConfig,
+    private _config: UixConfig,
+    private readonly _configPath: string,
   ) {
     this._httpsAgent = new Agent({ rejectUnauthorized: endpoint.rejectUnauthorized });
   }
 
   static fromStoragePath(storagePath: string): UixPlatformUi | undefined {
+    const config = this.loadConfig(storagePath);
+    if (!config) {
+      return undefined;
+    }
+
+    const ui = Array.isArray(config.platforms)
+      ? config.platforms.find((p) => p?.platform === 'config')
+      : undefined;
+    const secrets = readJson<{ secretKey?: string }>(path.join(storagePath, '.uix-secrets'));
+    const secretKey = secrets.kind === 'ok' ? secrets.data.secretKey : undefined;
+    if (!ui || typeof secretKey !== 'string' || secretKey === '' || !config.bridge) {
+      return undefined;
+    }
+    return new UixPlatformUi(resolveEndpoint(ui), secretKey, config, storagePath);
+  }
+
+  private static loadConfig(storagePath: string): UixConfig | undefined {
     const config = readJson<UixConfig>(path.join(storagePath, 'config.json'));
     if (config.kind !== 'ok') {
       return undefined;
     }
-    const ui = config.kind === 'ok' && Array.isArray(config.data.platforms)
-      ? config.data.platforms.find((p) => p?.platform === 'config')
-      : undefined;
-    const secrets = readJson<{ secretKey?: string }>(path.join(storagePath, '.uix-secrets'));
-    const secretKey = secrets.kind === 'ok' ? secrets.data.secretKey : undefined;
-    if (!ui || typeof secretKey !== 'string' || secretKey === '' || !config.data.bridge) {
-      return undefined;
-    }
-    return new UixPlatformUi(resolveEndpoint(ui), secretKey, config.data.bridge);
+
+    return config.data;
   }
 
   get bridgeConfig(): UixBridgeConfig {
-    return this._bridgeConfig;
+    return this._config.bridge;
+  }
+
+  get platformConfig(): UixPlatformConfig | undefined {
+    return this._platformConfig ??= this.findPlatformConfig();
+  }
+
+  reloadConfig(): void {
+    const config = UixPlatformUi.loadConfig(this._configPath);
+    if (!config) {
+      throw new Error('Failed to reload UI config');
+    }
+    this._config = config;
+    this._platformConfig = this.findPlatformConfig();
+  }
+
+  private findPlatformConfig(): UixPlatformConfig | undefined {
+    return Array.isArray(this._config.platforms)
+      ? this._config.platforms.find((p) => p?.platform === 'config')
+      : undefined;
   }
 
   /**

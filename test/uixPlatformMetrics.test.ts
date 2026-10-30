@@ -33,25 +33,27 @@ describe('UixPlatformMetrics bridges', () => {
   let statusSocket: ReturnType<typeof fakeSocket>;
   let childSocket: ReturnType<typeof fakeSocket>;
   let onBridgesChange: ReturnType<typeof vi.fn>;
+  let onIntegrationsChange: ReturnType<typeof vi.fn>;
   let log: Logging;
   let metrics: UixPlatformMetrics;
 
   const makeMetrics = () => {
     // The constructor is private; toBridge only needs the bridge config.
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
-      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
       getNodeJs: vi.fn().mockResolvedValue({ data: {} }),
       getServerInformation: vi.fn().mockResolvedValue({ data: {} }),
       getStatusSocket: vi.fn().mockReturnValue(statusSocket),
       getChildBridgesStatusSocket: vi.fn().mockReturnValue(childSocket),
     }) as UixPlatformUi;
-    return new UixPlatformMetrics(ui, log, onBridgesChange, vi.fn());
+    return new UixPlatformMetrics(ui, log, onBridgesChange, onIntegrationsChange);
   };
 
   beforeEach(() => {
     statusSocket = fakeSocket(async () => ({ status: 'ok', paired: true }));
     childSocket = fakeSocket(async () => [CHILD]);
     onBridgesChange = vi.fn();
+    onIntegrationsChange = vi.fn();
     log = makeLog();
     metrics = makeMetrics();
   });
@@ -105,7 +107,7 @@ describe('UixPlatformMetrics socket recovery', () => {
     vi.useFakeTimers();
     statusSocket = fakeSocket(async () => ({ status: 'ok' }));
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
-      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
       getCpuStatus: vi.fn().mockResolvedValue({ data: {} }),
       getRamStatus: vi.fn().mockResolvedValue({ data: {} }),
       getUptimeStatus: vi.fn().mockResolvedValue({ data: {} }),
@@ -161,7 +163,7 @@ describe('UixPlatformMetrics system status', () => {
     getUptimeStatus.mockReset().mockResolvedValue({ data: {} });
     getServerInformation.mockReset().mockResolvedValue({ data: { nodeVersion: 'v1' } });
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
-      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
       getNodeJs: vi.fn().mockResolvedValue({ data: {} }),
       getServerInformation,
       getCpuStatus,
@@ -243,7 +245,7 @@ describe('UixPlatformMetrics integrations', () => {
     getHomebridgeVersion.mockReset().mockResolvedValue({ data: plugin('homebridge', '2.0.0') });
     onIntegrationsChange.mockReset();
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
-      _bridgeConfig: { name: 'Homebridge', username: MAIN_USERNAME },
+      _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
       getCpuStatus: vi.fn().mockResolvedValue({ data: {} }),
       getRamStatus: vi.fn().mockResolvedValue({ data: {} }),
       getUptimeStatus: vi.fn().mockResolvedValue({ data: {} }),
@@ -253,6 +255,7 @@ describe('UixPlatformMetrics integrations', () => {
       getHomebridgeVersion,
       getStatusSocket: vi.fn().mockReturnValue(fakeSocket(async () => ({}))),
       getChildBridgesStatusSocket: vi.fn().mockReturnValue(fakeSocket(async () => [])),
+      reloadConfig: vi.fn(),
     }) as UixPlatformUi;
     metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn(), onIntegrationsChange);
     await metrics.start();

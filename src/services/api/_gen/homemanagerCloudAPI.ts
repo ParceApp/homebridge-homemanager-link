@@ -150,6 +150,13 @@ export interface ServerSystemStatusDto {
   memoryUsageHistory: number[];
   /** @maxItems 500 */
   memoryUsageHistoryTimestamps: string[];
+  /**
+     * CPU temperature history in cpuTemperatureUnit
+     * @maxItems 500
+     */
+  cpuTemperatureHistory?: number[];
+  /** @maxItems 500 */
+  cpuTemperatureHistoryTimestamps?: string[];
   /** @nullable */
   systemUpSince?: string | null;
   /** @nullable */
@@ -187,6 +194,11 @@ export interface ServerBridgeDto {
      */
   plugin?: string | null;
   manuallyStopped: boolean;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  pid?: number | null;
 }
 
 export interface ServerIntegrationDto {
@@ -203,6 +215,8 @@ export interface ServerIntegrationDto {
   publicPackage: boolean;
   private: boolean;
   disabled: boolean;
+  /** @nullable */
+  preferBetas?: boolean | null;
 }
 
 export interface ReportServerMetricsRequestDto {
