@@ -28,13 +28,13 @@
     "build": "rimraf ./dist && tsc && npm run plugin-ui",
     "plugin-ui": "node -e \"const fs = require('fs'); fs.mkdirSync('./dist/homebridge-ui/public', { recursive: true }); fs.copyFileSync('./src/homebridge-ui/public/index.html', './dist/homebridge-ui/public/index.html');\"",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p scripts",
     "prepublish-only": "npm run lint && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
     "watch": "nodemon",
-    "pair": "node scripts/pair.js",
+    "pair": "node scripts/pair.ts",
     "gen:api-client": "orval"
   },
   "dependencies": {
@@ -47,7 +47,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/fs-extra": "^11.0.4",
-    "@types/node": "^26.2.0",
+    "@types/node": "^26.6.6",
     "eslint": "^10.9.0",
     "globals": "^17.13.0",
     "homebridge": "^2.4.0",
@@ -58,6 +58,6 @@
     "socket.io-client": "^4.8.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.67.0",
-    "vitest": "^5.0.4"
+    "vitest": "^5.0.5"
   }
 }
