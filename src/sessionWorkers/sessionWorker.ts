@@ -5,4 +5,6 @@
 export interface ISessionWorker {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /** The plugin is about to exit. Best effort; must not reject. */
+  beforeShutdown(): Promise<void>;
 }

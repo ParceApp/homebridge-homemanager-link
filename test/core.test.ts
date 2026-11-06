@@ -35,4 +35,28 @@ describe('HomemanagerCore session workers', () => {
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
     expect(start).toHaveBeenCalledTimes(1);
   });
+
+  it('on stop, stops rotating before the shutdown report, then stops the session workers', async () => {
+    vi.spyOn(MetricsWorker.prototype, 'start').mockResolvedValue();
+    const stopWorker = vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
+    let finishReport!: () => void;
+    const report = vi.spyOn(MetricsWorker.prototype, 'beforeShutdown')
+      .mockReturnValue(new Promise((resolve) => (finishReport = resolve)));
+    const stopLink = vi.spyOn(core._linkService, 'stop');
+    // eslint-disable-next-line dot-notation -- bracket access is how TS allows reaching a private member
+    const api = core['_apiService'];
+    vi.spyOn(api, 'claimServer').mockResolvedValue({ tokens: { accessToken: makeAccessToken(), refreshToken: 'ref_1' } } as never);
+    core._linkService.start();
+    await core._linkService.claim('reg_abc');
+
+    core.stop();
+    expect(stopLink.mock.invocationCallOrder[0]).toBeLessThan(report.mock.invocationCallOrder[0]);
+
+    // The sockets the report waits on must stay open until it is done.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stopWorker).not.toHaveBeenCalled();
+
+    finishReport();
+    await vi.waitFor(() => expect(stopWorker).toHaveBeenCalledTimes(1));
+  });
 });

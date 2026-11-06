@@ -20,6 +20,7 @@ function fakeSocket(ack: () => Promise<unknown>) {
   const handlers = new Map<string, ((arg: unknown) => void)[]>();
   const push = (event: string, arg?: unknown) => handlers.get(event)?.forEach((fn) => fn(arg));
   return {
+    connected: true,
     connect: vi.fn(() => push('connect')),
     disconnect: vi.fn(),
     emit: vi.fn(),
@@ -93,6 +94,87 @@ describe('UixPlatformMetrics bridges', () => {
     await metrics.stop();
     await vi.waitFor(() => expect(log.debug).toHaveBeenCalledWith(expect.stringContaining('socket has been disconnected')));
     expect(await metrics.bridges).toEqual([]);
+  });
+});
+
+describe('UixPlatformMetrics full shutdown detection', () => {
+  let statusSocket: ReturnType<typeof fakeSocket>;
+  let metrics: UixPlatformMetrics;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    statusSocket = fakeSocket(async () => ({ status: 'ok' }));
+    const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
+      _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
+      getCpuStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getRamStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getUptimeStatus: vi.fn().mockResolvedValue({ data: {} }),
+      getNodeJs: vi.fn().mockResolvedValue({ data: {} }),
+      getServerInformation: vi.fn().mockResolvedValue({ data: {} }),
+      getPlugins: vi.fn().mockResolvedValue({ data: [] }),
+      getStatusSocket: vi.fn().mockReturnValue(statusSocket),
+      getChildBridgesStatusSocket: vi.fn().mockReturnValue(fakeSocket(async () => [])),
+    }) as UixPlatformUi;
+    metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn(), vi.fn());
+    await metrics.start();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  afterEach(async () => {
+    await metrics.stop();
+    vi.useRealTimers();
+  });
+
+  it('resolves true when the main bridge reports down, ignoring other statuses', async () => {
+    const result = vi.fn();
+    void metrics.waitForFullShutdown(1000).then(result);
+
+    statusSocket.push('homebridge-status', { status: 'pending' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).not.toHaveBeenCalled();
+
+    statusSocket.push('homebridge-status', { status: 'down' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).toHaveBeenCalledWith(true);
+  });
+
+  it('resolves true when the UI socket drops during the wait', async () => {
+    const wait = metrics.waitForFullShutdown(1000);
+    statusSocket.push('disconnect', 'transport close');
+    await expect(wait).resolves.toBe(true);
+  });
+
+  it('resolves true at once when the main bridge is already down or the UI socket is already gone', async () => {
+    statusSocket.push('homebridge-status', { status: 'down' });
+    await expect(metrics.waitForFullShutdown(1000)).resolves.toBe(true);
+
+    statusSocket.push('homebridge-status', { status: 'ok' });
+    statusSocket.connected = false;
+    await expect(metrics.waitForFullShutdown(1000)).resolves.toBe(true);
+  });
+
+  it('resolves false after the timeout', async () => {
+    const result = vi.fn();
+    void metrics.waitForFullShutdown(1000).then(result);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(result).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toHaveBeenCalledWith(false);
+  });
+
+  it('ignores down when the main bridge was never seen up, as the UI reports without hb-service', async () => {
+    await metrics.stop();
+    statusSocket.emitWithAck.mockResolvedValue({ status: 'down' });
+    await metrics.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const result = vi.fn();
+    void metrics.waitForFullShutdown(1000).then(result);
+    statusSocket.push('homebridge-status', { status: 'down' });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(result).toHaveBeenCalledWith(false);
   });
 });
 

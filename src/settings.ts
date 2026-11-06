@@ -21,6 +21,12 @@ export const STORAGE_DIR_NAME = 'homemanager';
 /** Timeout for every request to the Homemanager Cloud API. */
 export const HTTP_TIMEOUT_MS = 15_000;
 
+/** Timeout for the shutdown report: with FULL_SHUTDOWN_WAIT_MS, this stays inside Homebridge's force-exit 5 seconds after SIGTERM. */
+export const SHUTDOWN_REPORT_TIMEOUT_MS = 3_000;
+
+/** How long a child bridge waits at shutdown to learn whether the whole Homebridge is going down. */
+export const FULL_SHUTDOWN_WAIT_MS = 1_000;
+
 /** First retry delay after a failed background request (token refresh, metrics); doubles per failure. */
 export const RETRY_INITIAL_MS = 30_000;
 

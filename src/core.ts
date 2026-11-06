@@ -53,8 +53,9 @@ export class HomemanagerCore {
 
   stop(): void {
     this._ipcService.stop();
-    this.queueSessionWorkers(false);
     this._linkService.stop();
+    void Promise.allSettled(this._sessionWorkers.map((worker) => worker.beforeShutdown()))
+      .then(() => this.queueSessionWorkers(false));
   }
 
   /**

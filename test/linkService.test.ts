@@ -277,5 +277,20 @@ describe('LinkService', () => {
       await expect(link.getAccessToken()).rejects.toThrow('Not linked');
       expect(fetchSpy).not.toHaveBeenCalled();
     });
+
+    it('keeps a valid access token after stop(), but never rotates a rejected one', async () => {
+      const access = makeAccessToken();
+      const fetchSpy = mockRotation(access);
+      link.start();
+      await vi.advanceTimersByTimeAsync(0);
+      fetchSpy.mockClear();
+
+      link.stop();
+
+      expect(await link.getAccessToken()).toBe(access);
+      await expect(link.rotateRejectedToken(access)).rejects.toThrow('Not linked');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(readCreds()).toMatchObject({ refreshToken: 'ref_new' });
+    });
   });
 });

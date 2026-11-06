@@ -40,6 +40,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
   private _childBridgesStatusSocket?: ChildBridgesStatusSocket;
 
   private _mainBridge?: MainBridge;
+  private _mainBridgeSeenUp = false;
   private _childBridges?: ChildBridge[];
   private _bridgesKey?: string;
 
@@ -110,6 +111,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
     this._statusSocket = undefined;
     this._childBridgesStatusSocket = undefined;
     this._mainBridge = undefined;
+    this._mainBridgeSeenUp = false;
     this._childBridges = undefined;
     this._bridgesKey = undefined;
   }
@@ -128,6 +130,29 @@ export class UixPlatformMetrics extends PlatformMetrics {
 
   get bridges(): Promise<ServerBridgeDto[]> {
     return Promise.resolve(this._toBridgeDtos());
+  }
+
+  /**
+   * The main bridge sends down right after signalling its child bridges. Under hb-service the UI and Homebridge
+   * stop together, so a UI socket that is gone means the same, and it may drop before this process gets SIGTERM.
+   * Called once at shutdown: the listeners go with the sockets.
+   */
+  waitForFullShutdown(timeoutMs: number): Promise<boolean> {
+    const socket = this._statusSocket;
+    // Without hb-service the UI reports down all along, so down only counts after the main bridge was seen up.
+    const mainBridgeWentDown = () => this._mainBridgeSeenUp && this._mainBridge?.status === 'down';
+    if (!socket?.connected || mainBridgeWentDown()) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      socket.on('homebridge-status', () => {
+        if (mainBridgeWentDown()) {
+          resolve(true);
+        }
+      });
+      socket.on('disconnect', () => resolve(true));
+      setTimeout(() => resolve(false), timeoutMs).unref();
+    });
   }
 
   /**
@@ -173,6 +198,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
 
   private readonly _onHomebridgeStatusUpdate = (status: MainBridge): void => {
     this._mainBridge = status;
+    this._mainBridgeSeenUp ||= status.status !== 'down';
     this._checkBridgesChanged();
   };
 

@@ -75,9 +75,11 @@ export class LinkService {
     this.events.onLinkedChange?.(this.isLinked());
   }
 
+  /** Keeps the access token for the shutdown report; once stopped, nothing can rotate it. */
   stop(): void {
     this.started = false;
-    this.stopRotation();
+    this.clearTimer();
+    this.unsaved = null;
   }
 
   status(): LinkServiceStatus {

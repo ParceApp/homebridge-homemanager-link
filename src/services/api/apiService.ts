@@ -54,8 +54,8 @@ export class ApiService {
     return this._authed((headers) => this._apiClient.serversMeControllerGetMetricsConfigV1({ headers }));
   }
 
-  reportMetrics(metrics: ReportServerMetricsRequestDto) {
-    return this._authed((headers) => this._apiClient.serversMeControllerReportMetricsV1(metrics, { headers }));
+  reportMetrics(metrics: ReportServerMetricsRequestDto, options?: { timeout?: number }) {
+    return this._authed((headers) => this._apiClient.serversMeControllerReportMetricsV1(metrics, { ...options, headers }));
   }
 
   /**
