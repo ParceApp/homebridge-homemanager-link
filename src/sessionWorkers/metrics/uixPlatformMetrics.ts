@@ -20,6 +20,7 @@ import {
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { Logging } from 'homebridge';
 import { Backoff } from '../../util/backoff.js';
+import { FULL_SHUTDOWN_WAIT_MS } from '../../settings.js';
 import type { Socket } from 'socket.io-client';
 
 const STATUS_POLL_INTERVAL_MS = 3_000;
@@ -132,12 +133,29 @@ export class UixPlatformMetrics extends PlatformMetrics {
     return Promise.resolve(this._toBridgeDtos());
   }
 
+  /** Marks every bridge as down on a full shutdown, otherwise only this plugin's own child bridge. */
+  async bridgesAtShutdown(): Promise<ServerBridgeDto[]> {
+    const known = this._toBridgeDtos();
+    if (known.length === 0) {
+      return [];
+    }
+
+    // Homebridge removes _bridge from a child bridge's config, so only the pid tells which bridge this is.
+    const own = known.find((bridge) => bridge.type === ServerBridgeDtoType.CHILD && bridge.pid === process.pid);
+    const fullShutdown = await this._waitForFullShutdown();
+    this._log.debug(`Reporting shutdown of ${fullShutdown ? 'all bridges' : 'this child bridge'}.`);
+
+    return this._toBridgeDtos().map((bridge) => (
+      fullShutdown || bridge.username === own?.username ? { ...bridge, status: ServerBridgeDtoStatus.DOWN } : bridge
+    ));
+  }
+
   /**
    * The main bridge sends down right after signalling its child bridges. Under hb-service the UI and Homebridge
    * stop together, so a UI socket that is gone means the same, and it may drop before this process gets SIGTERM.
    * Called once at shutdown: the listeners go with the sockets.
    */
-  waitForFullShutdown(timeoutMs: number): Promise<boolean> {
+  private _waitForFullShutdown(): Promise<boolean> {
     const socket = this._statusSocket;
     // Without hb-service the UI reports down all along, so down only counts after the main bridge was seen up.
     const mainBridgeWentDown = () => this._mainBridgeSeenUp && this._mainBridge?.status === 'down';
@@ -151,7 +169,7 @@ export class UixPlatformMetrics extends PlatformMetrics {
         }
       });
       socket.on('disconnect', () => resolve(true));
-      setTimeout(() => resolve(false), timeoutMs).unref();
+      setTimeout(() => resolve(false), FULL_SHUTDOWN_WAIT_MS).unref();
     });
   }
 

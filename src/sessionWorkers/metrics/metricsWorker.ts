@@ -7,15 +7,13 @@ import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
 import {
   ServerMetricsConfigDto,
   ServerBridgeDto,
-  ServerBridgeDtoStatus,
-  ServerBridgeDtoType,
   ServerIntegrationDto,
   ServerSystemInfoDto,
   ServerSystemStatusDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { ApiService } from '../../services/api/apiService.js';
 import { Backoff } from '../../util/backoff.js';
-import { BRIDGE_EVENT_DEBOUNCE_MS, FULL_SHUTDOWN_WAIT_MS, RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
+import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
 
 type EventKind = 'publishBridges' | 'publishIntegrations';
 
@@ -83,10 +81,7 @@ export class MetricsWorker implements ISessionWorker {
     this._pendingEvents.clear();
   }
 
-  /**
-   * Sends the latest bridge states with what is going down: every bridge on a full shutdown, otherwise only
-   * this plugin's own child bridge. Counts as an event report, so the cap applies.
-   */
+  /** Reports the bridges at shutdown. Counts as an event report, so the cap applies. */
   async beforeShutdown(): Promise<void> {
     this._shuttingDown = true;
     this._stopReporting();
@@ -99,23 +94,13 @@ export class MetricsWorker implements ISessionWorker {
     }
 
     try {
-      const known = await metrics.bridges;
-      if (known.length === 0) {
+      const bridges = await metrics.bridgesAtShutdown();
+      if (bridges.length === 0) {
         return;
       }
 
-      // Homebridge removes _bridge from a child bridge's config, so only the pid tells which bridge this is.
-      const own = known.find((bridge) => bridge.type === ServerBridgeDtoType.CHILD && bridge.pid === process.pid);
-      const fullShutdown = await metrics.waitForFullShutdown(FULL_SHUTDOWN_WAIT_MS);
-      this._log.debug(`Reporting shutdown of ${fullShutdown ? 'all bridges' : 'this child bridge'}.`);
-
       this._eventReports++;
-      const bridges = await metrics.bridges;
-      await this._apiService.reportMetrics({
-        bridges: bridges.map((bridge) => (
-          fullShutdown || bridge.username === own?.username ? { ...bridge, status: ServerBridgeDtoStatus.DOWN } : bridge
-        )),
-      }, { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
+      await this._apiService.reportMetrics({ bridges }, { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
     } catch (err) {
       this._log.warn(`Shutdown report failed (${String(err)}).`);
     }

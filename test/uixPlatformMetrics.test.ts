@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logging } from 'homebridge';
 import { UixPlatformMetrics } from '../src/sessionWorkers/metrics/uixPlatformMetrics.js';
 import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
+import { FULL_SHUTDOWN_WAIT_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 
 const MAIN_USERNAME = '0E:00:00:00:00:00';
@@ -97,13 +98,27 @@ describe('UixPlatformMetrics bridges', () => {
   });
 });
 
-describe('UixPlatformMetrics full shutdown detection', () => {
+describe('UixPlatformMetrics bridges at shutdown', () => {
+  const OWN: ChildBridge = { ...CHILD, pid: process.pid };
+  const SIBLING: ChildBridge = { ...CHILD, username: '0E:22:22:22:22:22', pid: process.pid + 1 };
+
   let statusSocket: ReturnType<typeof fakeSocket>;
+  let childSocket: ReturnType<typeof fakeSocket>;
   let metrics: UixPlatformMetrics;
+
+  /** In username order: main, own (or the only child), sibling. */
+  const statuses = async (shutdown: ReturnType<UixPlatformMetrics['bridgesAtShutdown']>) => (await shutdown).map((bridge) => bridge.status);
+
+  const restart = async () => {
+    await metrics.stop();
+    await metrics.start();
+    await vi.advanceTimersByTimeAsync(0);
+  };
 
   beforeEach(async () => {
     vi.useFakeTimers();
     statusSocket = fakeSocket(async () => ({ status: 'ok' }));
+    childSocket = fakeSocket(async () => [OWN, SIBLING]);
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
       _config: { bridge: { name: 'Homebridge', username: MAIN_USERNAME }, platforms: [] },
       getCpuStatus: vi.fn().mockResolvedValue({ data: {} }),
@@ -113,7 +128,7 @@ describe('UixPlatformMetrics full shutdown detection', () => {
       getServerInformation: vi.fn().mockResolvedValue({ data: {} }),
       getPlugins: vi.fn().mockResolvedValue({ data: [] }),
       getStatusSocket: vi.fn().mockReturnValue(statusSocket),
-      getChildBridgesStatusSocket: vi.fn().mockReturnValue(fakeSocket(async () => [])),
+      getChildBridgesStatusSocket: vi.fn().mockReturnValue(childSocket),
     }) as UixPlatformUi;
     metrics = new UixPlatformMetrics(ui, makeLog(), vi.fn(), vi.fn());
     await metrics.start();
@@ -125,56 +140,81 @@ describe('UixPlatformMetrics full shutdown detection', () => {
     vi.useRealTimers();
   });
 
-  it('resolves true when the main bridge reports down, ignoring other statuses', async () => {
-    const result = vi.fn();
-    void metrics.waitForFullShutdown(1000).then(result);
+  it('marks only its own bridge once the wait ends without a full shutdown', async () => {
+    const done = vi.fn();
+    const shutdown = metrics.bridgesAtShutdown();
+    void shutdown.then(done);
+
+    await vi.advanceTimersByTimeAsync(FULL_SHUTDOWN_WAIT_MS - 1);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await statuses(shutdown)).toEqual(['OK', 'DOWN', 'OK']);
+  });
+
+  it('marks every bridge when the main bridge reports down, ignoring other statuses', async () => {
+    const done = vi.fn();
+    const shutdown = metrics.bridgesAtShutdown();
+    void shutdown.then(done);
 
     statusSocket.push('homebridge-status', { status: 'pending' });
     await vi.advanceTimersByTimeAsync(0);
-    expect(result).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
 
     statusSocket.push('homebridge-status', { status: 'down' });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(result).toHaveBeenCalledWith(true);
+    expect(await statuses(shutdown)).toEqual(['DOWN', 'DOWN', 'DOWN']);
   });
 
-  it('resolves true when the UI socket drops during the wait', async () => {
-    const wait = metrics.waitForFullShutdown(1000);
+  it('marks every bridge when the UI socket drops during the wait', async () => {
+    const shutdown = metrics.bridgesAtShutdown();
     statusSocket.push('disconnect', 'transport close');
-    await expect(wait).resolves.toBe(true);
+    expect(await statuses(shutdown)).toEqual(['DOWN', 'DOWN', 'DOWN']);
   });
 
-  it('resolves true at once when the main bridge is already down or the UI socket is already gone', async () => {
+  it('does not wait when the main bridge is already down or the UI socket is already gone', async () => {
     statusSocket.push('homebridge-status', { status: 'down' });
-    await expect(metrics.waitForFullShutdown(1000)).resolves.toBe(true);
+    expect(await statuses(metrics.bridgesAtShutdown())).toEqual(['DOWN', 'DOWN', 'DOWN']);
 
     statusSocket.push('homebridge-status', { status: 'ok' });
     statusSocket.connected = false;
-    await expect(metrics.waitForFullShutdown(1000)).resolves.toBe(true);
+    expect(await statuses(metrics.bridgesAtShutdown())).toEqual(['DOWN', 'DOWN', 'DOWN']);
   });
 
-  it('resolves false after the timeout', async () => {
-    const result = vi.fn();
-    void metrics.waitForFullShutdown(1000).then(result);
+  it('reports the states known after the wait', async () => {
+    const shutdown = metrics.bridgesAtShutdown();
+    childSocket.push('child-bridge-status-update', { ...SIBLING, status: 'pending' });
+    await vi.advanceTimersByTimeAsync(FULL_SHUTDOWN_WAIT_MS);
 
-    await vi.advanceTimersByTimeAsync(999);
-    expect(result).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(result).toHaveBeenCalledWith(false);
+    expect(await statuses(shutdown)).toEqual(['OK', 'DOWN', 'PENDING']);
   });
 
   it('ignores down when the main bridge was never seen up, as the UI reports without hb-service', async () => {
-    await metrics.stop();
     statusSocket.emitWithAck.mockResolvedValue({ status: 'down' });
-    await metrics.start();
-    await vi.advanceTimersByTimeAsync(0);
+    await restart();
 
-    const result = vi.fn();
-    void metrics.waitForFullShutdown(1000).then(result);
+    const shutdown = metrics.bridgesAtShutdown();
     statusSocket.push('homebridge-status', { status: 'down' });
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(FULL_SHUTDOWN_WAIT_MS);
 
-    expect(result).toHaveBeenCalledWith(false);
+    expect(await statuses(shutdown)).toEqual(['DOWN', 'DOWN', 'OK']);
+  });
+
+  it('without a pid match, marks every bridge on a full shutdown and none otherwise', async () => {
+    childSocket.emitWithAck.mockResolvedValue([SIBLING]);
+    await restart();
+
+    const noFullShutdown = metrics.bridgesAtShutdown();
+    await vi.advanceTimersByTimeAsync(FULL_SHUTDOWN_WAIT_MS);
+    expect(await statuses(noFullShutdown)).toEqual(['OK', 'OK']);
+
+    const fullShutdown = metrics.bridgesAtShutdown();
+    statusSocket.push('homebridge-status', { status: 'down' });
+    expect(await statuses(fullShutdown)).toEqual(['DOWN', 'DOWN']);
+  });
+
+  it('returns nothing without bridge data', async () => {
+    await metrics.stop();
+    await expect(metrics.bridgesAtShutdown()).resolves.toEqual([]);
   });
 });
 

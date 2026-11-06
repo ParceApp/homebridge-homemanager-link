@@ -20,6 +20,6 @@ export abstract class PlatformMetrics {
 
   abstract get bridges(): Promise<ServerBridgeDto[]>
 
-  /** Resolves true if the whole Homebridge is going down, false if that did not show within timeoutMs. */
-  abstract waitForFullShutdown(timeoutMs: number): Promise<boolean>
+  /** The latest bridges at shutdown, those going down marked as such. Empty without bridge data. */
+  abstract bridgesAtShutdown(): Promise<ServerBridgeDto[]>
 }

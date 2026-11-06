@@ -3,14 +3,13 @@ import type { API, Logging } from 'homebridge';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import { UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
 import type { ApiService } from '../src/services/api/apiService.js';
-import { BRIDGE_EVENT_DEBOUNCE_MS, FULL_SHUTDOWN_WAIT_MS, RETRY_INITIAL_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../src/settings.js';
+import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 
 const platformMetrics = vi.hoisted(() => ({
   onBridgesChange: (): void => {},
   onIntegrationsChange: (): void => {},
-  bridges: [] as unknown[],
-  waitForFullShutdown: vi.fn<(timeoutMs: number) => Promise<boolean>>(),
+  bridgesAtShutdown: vi.fn<() => Promise<unknown[]>>(),
 }));
 
 vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
@@ -35,11 +34,11 @@ vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
     }
 
     get bridges() {
-      return Promise.resolve(platformMetrics.bridges);
+      return Promise.resolve([]);
     }
 
-    waitForFullShutdown(timeoutMs: number) {
-      return platformMetrics.waitForFullShutdown(timeoutMs);
+    bridgesAtShutdown() {
+      return platformMetrics.bridgesAtShutdown();
     }
   },
 }));
@@ -54,8 +53,7 @@ describe('MetricsWorker', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    platformMetrics.bridges = [];
-    platformMetrics.waitForFullShutdown.mockReset().mockResolvedValue(false);
+    platformMetrics.bridgesAtShutdown.mockReset().mockResolvedValue([]);
     api = {
       getMetricsConfig: vi.fn().mockResolvedValue(CONFIG),
       reportMetrics: vi.fn().mockResolvedValue(CONFIG),
@@ -232,9 +230,7 @@ describe('MetricsWorker', () => {
   });
 
   describe('shutdown report', () => {
-    const main = { username: 'AA', type: 'MAIN', status: 'OK' };
-    const sibling = { username: 'BB', type: 'CHILD', status: 'OK', pid: process.pid + 1 };
-    const own = { username: 'CC', type: 'CHILD', status: 'OK', pid: process.pid };
+    const bridges = [{ username: 'AA', status: 'DOWN' }];
 
     /** Starts the worker and lets the first regular report go out. */
     const started = async () => {
@@ -243,53 +239,19 @@ describe('MetricsWorker', () => {
       api.reportMetrics.mockClear();
     };
 
-    it('reports only its own bridge as down when a child bridge sees no full shutdown', async () => {
-      platformMetrics.bridges = [main, sibling, own];
+    it('reports only the bridges from the platform metrics, with the shutdown timeout', async () => {
+      platformMetrics.bridgesAtShutdown.mockResolvedValue(bridges);
       await started();
 
       await worker.beforeShutdown();
 
-      expect(platformMetrics.waitForFullShutdown).toHaveBeenCalledWith(FULL_SHUTDOWN_WAIT_MS);
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
-      expect(api.reportMetrics).toHaveBeenCalledWith(
-        { bridges: [main, sibling, { ...own, status: 'DOWN' }] },
-        { timeout: SHUTDOWN_REPORT_TIMEOUT_MS },
-      );
-    });
-
-    it('reports every bridge as down when a child bridge sees a full shutdown', async () => {
-      platformMetrics.bridges = [main, sibling, own];
-      platformMetrics.waitForFullShutdown.mockResolvedValue(true);
-      await started();
-
-      await worker.beforeShutdown();
-
-      expect(api.reportMetrics).toHaveBeenCalledWith(
-        { bridges: [{ ...main, status: 'DOWN' }, { ...sibling, status: 'DOWN' }, { ...own, status: 'DOWN' }] },
-        { timeout: SHUTDOWN_REPORT_TIMEOUT_MS },
-      );
-    });
-
-    it('reports the states known after the wait', async () => {
-      platformMetrics.bridges = [main, sibling, own];
-      platformMetrics.waitForFullShutdown.mockImplementation(async () => {
-        platformMetrics.bridges = [main, { ...sibling, status: 'PENDING' }, { ...own }];
-        return false;
-      });
-      await started();
-
-      await worker.beforeShutdown();
-
-      expect(api.reportMetrics).toHaveBeenCalledWith(
-        { bridges: [main, { ...sibling, status: 'PENDING' }, { ...own, status: 'DOWN' }] },
-        { timeout: SHUTDOWN_REPORT_TIMEOUT_MS },
-      );
+      expect(api.reportMetrics).toHaveBeenCalledWith({ bridges }, { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
     });
 
     it('sends no other report while the shutdown report is under way', async () => {
-      platformMetrics.bridges = [main, own];
-      let finishWait!: (fullShutdown: boolean) => void;
-      platformMetrics.waitForFullShutdown.mockReturnValue(new Promise((resolve) => (finishWait = resolve)));
+      let finish!: (value: unknown[]) => void;
+      platformMetrics.bridgesAtShutdown.mockReturnValue(new Promise((resolve) => (finish = resolve)));
       await started();
 
       const report = worker.beforeShutdown();
@@ -297,27 +259,13 @@ describe('MetricsWorker', () => {
       await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2);
       expect(api.reportMetrics).not.toHaveBeenCalled();
 
-      finishWait(false);
+      finish(bridges);
       await report;
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
     });
 
-    it('still waits without a pid match, and reports every bridge as down on a full shutdown', async () => {
-      platformMetrics.bridges = [main, sibling];
-      platformMetrics.waitForFullShutdown.mockResolvedValue(true);
-      await started();
-
-      await worker.beforeShutdown();
-
-      expect(platformMetrics.waitForFullShutdown).toHaveBeenCalledWith(FULL_SHUTDOWN_WAIT_MS);
-      expect(api.reportMetrics).toHaveBeenCalledWith(
-        { bridges: [{ ...main, status: 'DOWN' }, { ...sibling, status: 'DOWN' }] },
-        { timeout: SHUTDOWN_REPORT_TIMEOUT_MS },
-      );
-    });
-
     it('sends nothing once the event report cap is reached', async () => {
-      platformMetrics.bridges = [main];
+      platformMetrics.bridgesAtShutdown.mockResolvedValue(bridges);
       await started();
       for (let i = 0; i < CONFIG.maxEventReportsPerUpdateInterval; i++) {
         platformMetrics.onBridgesChange();
@@ -332,7 +280,7 @@ describe('MetricsWorker', () => {
 
     it('counts towards the event report cap', async () => {
       api.reportMetrics.mockResolvedValue({ ...CONFIG, maxEventReportsPerUpdateInterval: 1 });
-      platformMetrics.bridges = [main];
+      platformMetrics.bridgesAtShutdown.mockResolvedValue(bridges);
       await started();
 
       await worker.beforeShutdown();
@@ -350,7 +298,7 @@ describe('MetricsWorker', () => {
       expect(api.reportMetrics).not.toHaveBeenCalled();
 
       await worker.stop();
-      platformMetrics.bridges = [main];
+      platformMetrics.bridgesAtShutdown.mockResolvedValue(bridges);
       api.getMetricsConfig.mockResolvedValue({ ...CONFIG, publishBridges: false });
       api.reportMetrics.mockResolvedValue({ ...CONFIG, publishBridges: false });
       await started();
@@ -359,7 +307,7 @@ describe('MetricsWorker', () => {
     });
 
     it('does not reject when the report fails', async () => {
-      platformMetrics.bridges = [main];
+      platformMetrics.bridgesAtShutdown.mockResolvedValue(bridges);
       await started();
       api.reportMetrics.mockRejectedValueOnce(new Error('offline'));
 
