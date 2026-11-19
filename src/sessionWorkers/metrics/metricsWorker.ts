@@ -5,9 +5,9 @@ import { UixPlatformMetrics } from './uixPlatformMetrics.js';
 import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
 import {
-  ServerMetricsConfigDto,
   ServerBridgeDto,
   ServerIntegrationDto,
+  ServerMetricsSettingsDto,
   ServerSystemInfoDto,
   ServerSystemStatusDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
@@ -18,7 +18,7 @@ import { BRIDGE_EVENT_DEBOUNCE_MS, RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPO
 type EventKind = 'publishBridges' | 'publishIntegrations';
 
 export class MetricsWorker implements ISessionWorker {
-  private _config?: ServerMetricsConfigDto;
+  private _config?: ServerMetricsSettingsDto;
   private _platformMetrics?: PlatformMetrics;
   private _timeout?: NodeJS.Timeout;
   private readonly _backoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
@@ -182,7 +182,7 @@ export class MetricsWorker implements ISessionWorker {
     }
   }
 
-  private async _sendMetrics(config: ServerMetricsConfigDto): Promise<ServerMetricsConfigDto> {
+  private async _sendMetrics(config: ServerMetricsSettingsDto): Promise<ServerMetricsSettingsDto> {
     let systemInfo: ServerSystemInfoDto | undefined;
     let systemStatus: ServerSystemStatusDto | undefined;
     let integrations: ServerIntegrationDto[] | undefined;

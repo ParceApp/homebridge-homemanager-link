@@ -6,7 +6,7 @@ export default defineConfig({
       target: 'http://localhost:3003/v1/api-json',
       filters: {
         mode: 'include',
-        tags: ['Servers (Homebridge plugin)', 'ServerAuth'],
+        tags: ['Homebridge Plugin', 'ServerAuth'],
       },
     },
     output: {

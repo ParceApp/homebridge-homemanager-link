@@ -11,7 +11,7 @@ export const PLUGIN_NAME = 'homebridge-homemanager-link';
 /**
  * Production Homemanager Cloud API. Plain http is only accepted for loopback hosts (local development).
  */
-export const DEFAULT_API_BASE_URL = 'https://api.homemanager-app.de/v1';
+export const DEFAULT_API_BASE_URL = 'https://api.homemanager-app.de';
 
 /**
  * Directory (inside the Homebridge storage path) holding credentials and the IPC socket.

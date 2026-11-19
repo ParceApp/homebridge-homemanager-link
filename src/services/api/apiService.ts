@@ -51,7 +51,7 @@ export class ApiService {
   }
 
   getMetricsConfig() {
-    return this._authed((headers) => this._apiClient.serversMeControllerGetMetricsConfigV1({ headers }));
+    return this._authed((headers) => this._apiClient.serversMeControllerGetMetricsSettingsV1({ headers }));
   }
 
   reportMetrics(metrics: ReportServerMetricsRequestDto, options?: { timeout?: number }) {

@@ -11,24 +11,7 @@ import type {
   AxiosResponse
 } from 'axios';
 
-export interface ServerAuthTokenPairDto {
-  accessToken: string;
-  refreshToken: string;
-}
-
-export interface ClaimServerResponseDto {
-  tokens: ServerAuthTokenPairDto;
-}
-
-export interface UnlinkServerRequestDto {
-  refreshToken: string;
-}
-
-export interface RefreshTokenRequestDto {
-  refreshToken: string;
-}
-
-export interface ServerMetricsConfigDto {
+export interface ServerMetricsSettingsDto {
   publishSystemInfo: boolean;
   publishSystemStatus: boolean;
   publishIntegrations: boolean;
@@ -228,7 +211,72 @@ export interface ReportServerMetricsRequestDto {
   integrations?: ServerIntegrationDto[];
 }
 
+export interface ServerAuthTokenPairDto {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface ClaimServerResponseDto {
+  tokens: ServerAuthTokenPairDto;
+}
+
+export interface UnlinkServerRequestDto {
+  refreshToken: string;
+}
+
+export interface RefreshTokenRequestDto {
+  refreshToken: string;
+}
+
 export const getHomemanagerCloudAPI = (axiosInstance: AxiosInstance = axios) => {
+/**
+ * @summary Get the metrics settings of the authenticated server
+ */
+const serversMeControllerGetMetricsSettingsV1 = (
+     options?: AxiosRequestConfig
+ ): Promise<AxiosResponse<ServerMetricsSettingsDto>> => {
+    return axiosInstance.get(
+      `/v1/servers/me/metrics/settings`,options
+    );
+  }
+const getServersMeControllerGetMetricsSettingsV1Url = () => {
+
+  return axiosInstance.create({
+    baseURL: '',
+    params: null,
+  }).getUri({
+    url: `/v1/servers/me/metrics/settings`,
+    baseURL: '',
+
+
+  });
+}
+
+/**
+ * Report system info, status, bridges & integrations. Sections disabled in the monitoring settings are discarded. Returns the current metrics settings
+ * @summary Report server metrics
+ */
+const serversMeControllerReportMetricsV1 = (
+    reportServerMetricsRequestDto: ReportServerMetricsRequestDto, options?: AxiosRequestConfig
+ ): Promise<AxiosResponse<ServerMetricsSettingsDto>> => {
+    return axiosInstance.post(
+      `/v1/servers/me/metrics`,
+      reportServerMetricsRequestDto,options
+    );
+  }
+const getServersMeControllerReportMetricsV1Url = () => {
+
+  return axiosInstance.create({
+    baseURL: '',
+    params: null,
+  }).getUri({
+    url: `/v1/servers/me/metrics`,
+    baseURL: '',
+
+
+  });
+}
+
 /**
  * Claim a server using the provided registration token and server ID
  * @summary Claim a server
@@ -303,57 +351,9 @@ const getServerAuthControllerRefreshTokenV1Url = () => {
   });
 }
 
-/**
- * @summary Get the metrics config of the authenticated server
- */
-const serversMeControllerGetMetricsConfigV1 = (
-     options?: AxiosRequestConfig
- ): Promise<AxiosResponse<ServerMetricsConfigDto>> => {
-    return axiosInstance.get(
-      `/v1/servers/me/metrics/config`,options
-    );
-  }
-const getServersMeControllerGetMetricsConfigV1Url = () => {
-
-  return axiosInstance.create({
-    baseURL: '',
-    params: null,
-  }).getUri({
-    url: `/v1/servers/me/metrics/config`,
-    baseURL: '',
-
-
-  });
-}
-
-/**
- * Report system info, status, bridges & integrations. Sections disabled in the config are discarded. Returns the current metrics config
- * @summary Report server metrics
- */
-const serversMeControllerReportMetricsV1 = (
-    reportServerMetricsRequestDto: ReportServerMetricsRequestDto, options?: AxiosRequestConfig
- ): Promise<AxiosResponse<ServerMetricsConfigDto>> => {
-    return axiosInstance.post(
-      `/v1/servers/me/metrics`,
-      reportServerMetricsRequestDto,options
-    );
-  }
-const getServersMeControllerReportMetricsV1Url = () => {
-
-  return axiosInstance.create({
-    baseURL: '',
-    params: null,
-  }).getUri({
-    url: `/v1/servers/me/metrics`,
-    baseURL: '',
-
-
-  });
-}
-
-return {serverAuthControllerClaimServerV1,serverAuthControllerUnlinkServerV1,serverAuthControllerRefreshTokenV1,serversMeControllerGetMetricsConfigV1,serversMeControllerReportMetricsV1,getServerAuthControllerClaimServerV1Url,getServerAuthControllerUnlinkServerV1Url,getServerAuthControllerRefreshTokenV1Url,getServersMeControllerGetMetricsConfigV1Url,getServersMeControllerReportMetricsV1Url}};
+return {serversMeControllerGetMetricsSettingsV1,serversMeControllerReportMetricsV1,serverAuthControllerClaimServerV1,serverAuthControllerUnlinkServerV1,serverAuthControllerRefreshTokenV1,getServersMeControllerGetMetricsSettingsV1Url,getServersMeControllerReportMetricsV1Url,getServerAuthControllerClaimServerV1Url,getServerAuthControllerUnlinkServerV1Url,getServerAuthControllerRefreshTokenV1Url}};
+export type ServersMeControllerGetMetricsSettingsV1Result = AxiosResponse<ServerMetricsSettingsDto>
+export type ServersMeControllerReportMetricsV1Result = AxiosResponse<ServerMetricsSettingsDto>
 export type ServerAuthControllerClaimServerV1Result = AxiosResponse<ClaimServerResponseDto>
 export type ServerAuthControllerUnlinkServerV1Result = AxiosResponse<void>
 export type ServerAuthControllerRefreshTokenV1Result = AxiosResponse<ServerAuthTokenPairDto>
-export type ServersMeControllerGetMetricsConfigV1Result = AxiosResponse<ServerMetricsConfigDto>
-export type ServersMeControllerReportMetricsV1Result = AxiosResponse<ServerMetricsConfigDto>
