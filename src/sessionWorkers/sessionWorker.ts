@@ -1,5 +1,5 @@
 /**
- * Background work that runs only while a Link exists. HomemanagerCore starts it when the Link comes into
+ * Background work that runs only while a Link exists. Core starts it when the Link comes into
  * existence and stops it on Unlink or when Relink is required.
  */
 export interface ISessionWorker {

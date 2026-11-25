@@ -9,6 +9,7 @@ import {
   ServerMetricsSettingsDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { ApiService } from '../../services/api/apiService.js';
+import type { LinkService } from '../../services/link/linkService.js';
 import { Backoff } from '../../util/backoff.js';
 import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
 
@@ -23,6 +24,7 @@ export class ReportWorker implements ISessionWorker {
 
   constructor(
     private readonly _apiService: ApiService,
+    private readonly _linkService: LinkService,
     private readonly _metrics: MetricsWorker,
     private readonly _log: Logging,
   ) {}
@@ -40,6 +42,7 @@ export class ReportWorker implements ISessionWorker {
   async stop(): Promise<void> {
     this._stopReporting();
     this._me = undefined;
+    this._linkService.setSuspended(false);
   }
 
   private _stopReporting(): void {
@@ -152,6 +155,7 @@ export class ReportWorker implements ISessionWorker {
   private _applyServerMe(me: ServerMeDto): void {
     const previous = this._me?.linkStatus;
     this._me = me;
+    this._linkService.setSuspended(me.linkStatus === ServerMeDtoLinkStatus.SUSPENDED);
     if (me.linkStatus === previous) {
       return;
     }

@@ -2,7 +2,7 @@ import type { Logging } from 'homebridge';
 import { isAxiosError } from 'axios';
 import { readJson, removeFile, writeJsonAtomic } from '../../shared/fileStore.js';
 import { resolvePaths } from '../../shared/paths.js';
-import { LinkError, type AuthTokens, type LinkStatus } from '../../shared/ipc/protocol.js';
+import { LinkError, type AuthTokens, type LinkStatus, AuthState } from '../../shared/ipc/protocol.js';
 import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.js';
 import { AsyncMutex } from '../../util/mutex.js';
 import { Backoff } from '../../util/backoff.js';
@@ -50,6 +50,8 @@ export class LinkService {
   private readonly retryBackoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
   /** Rotated tokens whose save failed. The old refresh token is spent, so retry the save, not the Rotation. */
   private unsaved: AuthTokens | null = null;
+  /** Set by the ReportWorker from the cloud's answer; never stored, the cloud is asked again after a restart. */
+  private suspended = false;
 
   constructor(
     private readonly apiService: ApiService,
@@ -82,11 +84,23 @@ export class LinkService {
     this.unsaved = null;
   }
 
+  /** Whether the cloud reports the Link as Suspended. Only changes what status() reports. */
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+  }
+
   status(): LinkServiceStatus {
+    let state: AuthState = 'UNPAIRED';
+    if (this.claiming) {
+      state = 'PAIRING';
+    } else if (this.unreadable || this.creds?.relinkRequired) {
+      state = 'RELINK_REQUIRED';
+    } else if (this.isLinked()) {
+      state = this.suspended ? 'SUSPENDED' : 'ACTIVE';
+    }
+
     return {
-      state: this.claiming ? 'PAIRING'
-        : this.unreadable || this.creds?.relinkRequired ? 'RELINK_REQUIRED'
-          : this.isLinked() ? 'ACTIVE' : 'UNPAIRED',
+      state,
       serverId: this.creds?.serverId ?? null,
       tokenExpiry: this.accessToken ? getTokenExpiryIso(this.accessToken) : null,
       linkedAt: this.creds?.linkedAt ?? null,

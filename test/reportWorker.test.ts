@@ -4,6 +4,7 @@ import type { Logging } from 'homebridge';
 import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.js';
 import type { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import type { ApiService } from '../src/services/api/apiService.js';
+import type { LinkService } from '../src/services/link/linkService.js';
 import type { ServerMeDto, ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.js';
 import { RETRY_INITIAL_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
@@ -23,6 +24,7 @@ const withSettings = (settings: Partial<ServerMetricsSettingsDto>): ServerMeDto 
 describe('ReportWorker', () => {
   let api: { getServerMe: ReturnType<typeof vi.fn>; reportMetrics: ReturnType<typeof vi.fn> };
   let metrics: { collect: ReturnType<typeof vi.fn>; bridgesAtShutdown: ReturnType<typeof vi.fn> };
+  let linkService: { setSuspended: ReturnType<typeof vi.fn> };
   let log: Logging;
   let worker: ReportWorker;
 
@@ -40,7 +42,8 @@ describe('ReportWorker', () => {
       bridgesAtShutdown: vi.fn().mockResolvedValue([]),
     };
     log = makeLog();
-    worker = new ReportWorker(api as unknown as ApiService, metrics as unknown as MetricsWorker, log);
+    linkService = { setSuspended: vi.fn() };
+    worker = new ReportWorker(api as unknown as ApiService, linkService as unknown as LinkService, metrics as unknown as MetricsWorker, log);
   });
 
   afterEach(async () => {
@@ -157,6 +160,14 @@ describe('ReportWorker', () => {
       expect(metrics.collect).not.toHaveBeenCalled();
       expect(log.warn).toHaveBeenCalledOnce();
       expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('suspended'));
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(true);
+    });
+
+    it('clears the suspended flag on stop()', async () => {
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(0);
+      await worker.stop();
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(false);
     });
 
     it('sends no event or shutdown report', async () => {
@@ -177,6 +188,7 @@ describe('ReportWorker', () => {
       await vi.advanceTimersByTimeAsync(SUSPENDED.pollIntervalSeconds * 1000);
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
       expect(log.info).toHaveBeenCalledWith(expect.stringContaining('renewed'));
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(false);
 
       await vi.advanceTimersByTimeAsync(INTERVAL_MS);
       expect(api.getServerMe).toHaveBeenCalledTimes(2);

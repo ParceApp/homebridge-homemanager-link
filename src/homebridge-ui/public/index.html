@@ -197,6 +197,29 @@
         return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       }
 
+      /** Server id, linked since, token expiry and the Unlink button, shown while a Link is in use. */
+      function showLinkedDetails(status) {
+        statusServerId.innerHTML = '<code>' + esc(status.serverId || 'N/A') + '</code>';
+
+        if (status.linkedAt) {
+          rowLinkedSince.style.display = '';
+          statusLinkedAt.textContent = new Date(status.linkedAt).toLocaleString();
+        } else {
+          rowLinkedSince.style.display = 'none';
+        }
+
+        if (status.tokenExpiry) {
+          rowTokenExpiry.style.display = '';
+          statusTokenExpiry.textContent = new Date(status.tokenExpiry).toLocaleString();
+        } else {
+          rowTokenExpiry.style.display = 'none';
+        }
+
+        btnUnlink.style.display = unlinkConfirmCard.style.display === 'block'
+          ? 'none'
+          : 'inline-block';
+      }
+
       function updateUI(status) {
         if (prevState !== status.state) {
           btnUnlink.style.display = 'none';
@@ -224,26 +247,15 @@
           statusAlert.innerHTML = '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud.';
           statusStateBadge.className = 'badge badge-success';
           statusStateBadge.textContent = 'Linked & Active';
-          statusServerId.innerHTML = '<code>' + esc(status.serverId || 'N/A') + '</code>';
-
-          if (status.linkedAt) {
-            rowLinkedSince.style.display = '';
-            statusLinkedAt.textContent = new Date(status.linkedAt).toLocaleString();
-          } else {
-            rowLinkedSince.style.display = 'none';
-          }
-
-          if (status.tokenExpiry) {
-            rowTokenExpiry.style.display = '';
-            statusTokenExpiry.textContent = new Date(status.tokenExpiry).toLocaleString();
-          } else {
-            rowTokenExpiry.style.display = 'none';
-          }
-
-          btnUnlink.style.display = unlinkConfirmCard .style.display === 'block'
-            ? 'none'
-            : 'inline-block';
+          showLinkedDetails(status);
           statusInstructions.innerHTML = '<p class="text-muted mb-0">You can manage this server directly through the <strong>Homemanager app</strong> on your phone.</p>';
+        } else if (status.state === 'SUSPENDED') {
+          statusAlert.className = 'alert alert-warning';
+          statusAlert.innerHTML = '<strong>Subscription Inactive:</strong> This server is still linked, but your Homemanager subscription has ended, so no metrics are sent.';
+          statusStateBadge.className = 'badge badge-warning';
+          statusStateBadge.textContent = 'Suspended';
+          showLinkedDetails(status);
+          statusInstructions.innerHTML = '<p class="text-muted mb-0">Renew your subscription in the <strong>Homemanager app</strong>. This server resumes automatically; no relink is needed.</p>';
         } else if (status.state === 'RELINK_REQUIRED') {
           statusAlert.className = 'alert alert-warning';
           statusAlert.innerHTML = '<strong>Relink Required:</strong> Your cloud session has expired or the token was rotated. Please open the Homemanager app to re-authorize this server.';

@@ -44,7 +44,7 @@ export class HomemanagerCore {
     const platformUi = resolvePlatformUi(options.storagePath);
 
     const metricsWorker = new MetricsWorker(platformUi, log);
-    const reportWorker = new ReportWorker(this._apiService, metricsWorker, log);
+    const reportWorker = new ReportWorker(this._apiService, this._linkService, metricsWorker, log);
     metricsWorker.registerOnEventListener((kinds) => void reportWorker.reportEvent(kinds));
     this._sessionWorkers.push(metricsWorker, reportWorker);
   }

@@ -128,6 +128,31 @@ describe('LinkService', () => {
     });
   });
 
+  describe('Suspended', () => {
+    beforeEach(() => vi.useFakeTimers());
+
+    it('reports SUSPENDED for a linked server until the flag is cleared', () => {
+      writeLinked();
+      link.start();
+
+      link.setSuspended(true);
+      expect(link.status()).toMatchObject({ state: 'SUSPENDED', serverId: 'srv_1' });
+
+      link.setSuspended(false);
+      expect(link.status().state).toBe('ACTIVE');
+    });
+
+    it('is overridden by RELINK_REQUIRED and UNPAIRED', () => {
+      link.setSuspended(true);
+      link.start();
+      expect(link.status().state).toBe('UNPAIRED');
+
+      writeCreds({ serverId: 'srv_old', relinkRequired: true, linkedAt: 'x', updatedAt: 'y' });
+      link.start();
+      expect(link.status().state).toBe('RELINK_REQUIRED');
+    });
+  });
+
   describe('Unlink', () => {
     it('revokes and clears, even when revoke fails', async () => {
       link.start();

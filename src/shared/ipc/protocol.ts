@@ -4,7 +4,7 @@
  */
 
 /** PAIRING is in-memory only; it is reported to the UI but never stored in credentials.json. */
-export type AuthState = 'UNPAIRED' | 'PAIRING' | 'ACTIVE' | 'RELINK_REQUIRED';
+export type AuthState = 'UNPAIRED' | 'PAIRING' | 'ACTIVE' | 'RELINK_REQUIRED' | 'SUSPENDED';
 
 export type LinkErrorCode =
   | 'ALREADY_LINKED'
