@@ -1,0 +1,170 @@
+import { Logging } from 'homebridge';
+import { isAxiosError } from 'axios';
+import { ISessionWorker } from '../sessionWorker.js';
+import type { EventKind, MetricsWorker } from '../metrics/metricsWorker.js';
+import {
+  ServerMeDto,
+  ServerMeDtoFeaturesItem,
+  ServerMeDtoLinkStatus,
+  ServerMetricsSettingsDto,
+} from '../../services/api/_gen/homemanagerCloudAPI.js';
+import { ApiService } from '../../services/api/apiService.js';
+import { Backoff } from '../../util/backoff.js';
+import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
+
+export class ReportWorker implements ISessionWorker {
+  private _me?: ServerMeDto;
+  private _timeout?: NodeJS.Timeout;
+  private readonly _backoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
+  /** Incremented on every start() and stop(), so a run still in flight from an older session cannot reschedule. */
+  private _session = 0;
+  private _eventReportsInCurrentUpdateInterval = 0;
+  private _shuttingDown = false;
+
+  constructor(
+    private readonly _apiService: ApiService,
+    private readonly _metrics: MetricsWorker,
+    private readonly _log: Logging,
+  ) {}
+
+  async start(): Promise<void> {
+    this._session++;
+
+    this._me = undefined;
+    this._eventReportsInCurrentUpdateInterval = 0;
+    this._shuttingDown = false;
+    this._backoff.reset();
+    this._schedule(0);
+  }
+
+  async stop(): Promise<void> {
+    this._stopReporting();
+    this._me = undefined;
+  }
+
+  private _stopReporting(): void {
+    this._session++;
+    clearTimeout(this._timeout);
+    this._timeout = undefined;
+  }
+
+  async beforeShutdown(): Promise<void> {
+    this._shuttingDown = true;
+    this._stopReporting();
+
+    const metricsSettings = this._shouldReportMetrics(this._me);
+    if (!metricsSettings?.publishBridges || this._eventReportsInCurrentUpdateInterval >= (metricsSettings.maxEventReportsPerUpdateInterval ?? 0)) {
+      this._log.debug('Shutdown not reported.');
+      return;
+    }
+
+    try {
+      const bridges = await this._metrics.bridgesAtShutdown();
+      if (bridges.length === 0) {
+        return;
+      }
+
+      this._eventReportsInCurrentUpdateInterval++;
+      await this._apiService.reportMetrics({ bridges }, { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
+    } catch (err) {
+      this._log.warn(`Shutdown report failed (${String(err)}).`);
+    }
+  }
+
+  async reportEvent(kinds: EventKind[]): Promise<void> {
+    const session = this._session;
+    const metricsSettings = this._shouldReportMetrics(this._me);
+
+    // Before the first state the regular report is about to run anyway. ?? 0: an older server omits the cap.
+    if (
+      this._shuttingDown
+      || !metricsSettings
+      || !kinds.some((kind) => metricsSettings[kind])
+      || this._eventReportsInCurrentUpdateInterval >= (metricsSettings.maxEventReportsPerUpdateInterval ?? 0)
+    ) {
+      this._log.debug('Change not reported right away; the next regular report includes it.');
+      return;
+    }
+
+    this._eventReportsInCurrentUpdateInterval++;
+    try {
+      const me = await this._apiService.reportMetrics(await this._metrics.collect(metricsSettings));
+      if (session === this._session) {
+        this._applyServerMe(me);
+      }
+    } catch (err) {
+      if (session === this._session) {
+        this._log.warn(`Event report failed (${String(err)}). The next regular report includes it.`);
+      }
+    }
+  }
+
+  private _schedule(delayMs: number): void {
+    clearTimeout(this._timeout);
+    this._timeout = setTimeout(() => void this._run(), delayMs);
+  }
+
+  private async _run(): Promise<void> {
+    const session = this._session;
+    let delayMs: number;
+
+    try {
+      let me = this._me;
+      let metricsSettings = this._shouldReportMetrics(me);
+
+      if (!me || !metricsSettings) {
+        me = await this._apiService.getServerMe();
+        metricsSettings = this._shouldReportMetrics(me);
+        if (session !== this._session) {
+          return;
+        }
+        this._applyServerMe(me);
+      }
+
+      if (metricsSettings) {
+        me = await this._apiService.reportMetrics(await this._metrics.collect(metricsSettings));
+        if (session !== this._session) {
+          return;
+        }
+        this._applyServerMe(me);
+      }
+
+      this._eventReportsInCurrentUpdateInterval = 0;
+      this._backoff.reset();
+      delayMs = me.pollIntervalSeconds * 1000;
+      this._log.debug(`${metricsSettings ? 'Metrics reported' : 'Server state fetched'}. Next call in ${me.pollIntervalSeconds}s.`);
+    } catch (err) {
+      if (session !== this._session) {
+        return;
+      }
+
+      // Monitoring was revoked since the last state; the retry fetches the current one instead of reporting.
+      if (isAxiosError(err) && err.response?.status === 403) {
+        this._me = undefined;
+      }
+      delayMs = this._backoff.next();
+      this._log.warn(`Reporting failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
+    }
+
+    this._schedule(delayMs);
+  }
+
+  private _applyServerMe(me: ServerMeDto): void {
+    const previous = this._me?.linkStatus;
+    this._me = me;
+    if (me.linkStatus === previous) {
+      return;
+    }
+
+    if (me.linkStatus === ServerMeDtoLinkStatus.SUSPENDED) {
+      this._log.warn('Server suspended: there is no Homemanager subscription anymore. No metrics are reported until it is renewed.');
+    } else if (previous === ServerMeDtoLinkStatus.SUSPENDED) {
+      this._log.info('Homemanager subscription renewed; the server is no longer suspended.');
+    }
+  }
+
+  /** The metrics settings if the server may report metrics, i.e. 'monitoring' is granted. */
+  private _shouldReportMetrics(me: ServerMeDto | undefined): ServerMetricsSettingsDto | undefined {
+    return me?.features.includes(ServerMeDtoFeaturesItem.monitoring) ? me.metricsSettings ?? undefined : undefined;
+  }
+}

@@ -5,6 +5,7 @@ import { ensureDir } from './shared/fileStore.js';
 import { resolvePaths, StoragePaths } from './shared/paths.js';
 import { ISessionWorker } from './sessionWorkers/sessionWorker.js';
 import { MetricsWorker } from './sessionWorkers/metrics/metricsWorker.js';
+import { ReportWorker } from './sessionWorkers/report/reportWorker.js';
 import { resolvePlatformUi } from './platformUi/platformUi.js';
 import { ApiService } from './services/api/apiService.js';
 
@@ -42,7 +43,10 @@ export class HomemanagerCore {
 
     const platformUi = resolvePlatformUi(options.storagePath);
 
-    this._sessionWorkers.push(new MetricsWorker(this._apiService, this.options.api, platformUi, log));
+    const metricsWorker = new MetricsWorker(platformUi, log);
+    const reportWorker = new ReportWorker(this._apiService, metricsWorker, log);
+    metricsWorker.registerOnEventListener((kinds) => void reportWorker.reportEvent(kinds));
+    this._sessionWorkers.push(metricsWorker, reportWorker);
   }
 
   async start(): Promise<void> {

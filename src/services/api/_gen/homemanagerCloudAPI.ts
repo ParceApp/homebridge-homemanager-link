@@ -11,15 +11,43 @@ import type {
   AxiosResponse
 } from 'axios';
 
+/**
+ * SUSPENDED: the owner has no subscription anymore; the server stays linked for a while but can only call GET servers/me
+ */
+export type ServerMeDtoLinkStatus = typeof ServerMeDtoLinkStatus[keyof typeof ServerMeDtoLinkStatus];
+
+
+export const ServerMeDtoLinkStatus = {
+  LINKED: 'LINKED',
+  SUSPENDED: 'SUSPENDED',
+} as const;
+
+export type ServerMeDtoFeaturesItem = typeof ServerMeDtoFeaturesItem[keyof typeof ServerMeDtoFeaturesItem];
+
+
+export const ServerMeDtoFeaturesItem = {
+  base: 'base',
+  monitoring: 'monitoring',
+} as const;
+
 export interface ServerMetricsSettingsDto {
   publishSystemInfo: boolean;
   publishSystemStatus: boolean;
   publishIntegrations: boolean;
   publishBridges: boolean;
-  /** Interval in seconds in which the plugin should report metrics */
-  updateIntervalSeconds: number;
-  /** Maximum number of event reports that can be sent in a single update interval */
+  /** Maximum number of event reports that can be sent in a single poll interval (pollIntervalSeconds) */
   maxEventReportsPerUpdateInterval: number;
+}
+
+export interface ServerMeDto {
+  /** SUSPENDED: the owner has no subscription anymore; the server stays linked for a while but can only call GET servers/me */
+  linkStatus: ServerMeDtoLinkStatus;
+  /** Subscription features the server may use; it only reports metrics while 'monitoring' is listed */
+  features: ServerMeDtoFeaturesItem[];
+  /** Interval in seconds for the plugin's next call: POST servers/me/metrics while 'monitoring' is listed, otherwise GET servers/me */
+  pollIntervalSeconds: number;
+  /** null unless the 'monitoring' feature is granted */
+  metricsSettings: ServerMetricsSettingsDto | null;
 }
 
 /**
@@ -230,22 +258,23 @@ export interface RefreshTokenRequestDto {
 
 export const getHomemanagerCloudAPI = (axiosInstance: AxiosInstance = axios) => {
 /**
- * @summary Get the metrics settings of the authenticated server
+ * Link status, granted subscription features and metrics settings. Also answers for a suspended server, so the plugin notices a renewed subscription
+ * @summary Get the state of the authenticated server
  */
-const serversMeControllerGetMetricsSettingsV1 = (
+const serversMeControllerGetMeV1 = (
      options?: AxiosRequestConfig
- ): Promise<AxiosResponse<ServerMetricsSettingsDto>> => {
+ ): Promise<AxiosResponse<ServerMeDto>> => {
     return axiosInstance.get(
-      `/v1/servers/me/metrics/settings`,options
+      `/v1/servers/me`,options
     );
   }
-const getServersMeControllerGetMetricsSettingsV1Url = () => {
+const getServersMeControllerGetMeV1Url = () => {
 
   return axiosInstance.create({
     baseURL: '',
     params: null,
   }).getUri({
-    url: `/v1/servers/me/metrics/settings`,
+    url: `/v1/servers/me`,
     baseURL: '',
 
 
@@ -253,12 +282,12 @@ const getServersMeControllerGetMetricsSettingsV1Url = () => {
 }
 
 /**
- * Report system info, status, bridges & integrations. Sections disabled in the monitoring settings are discarded. Returns the current metrics settings
+ * Report system info, status, bridges & integrations. Sections disabled in the monitoring settings are discarded. Requires the 'monitoring' subscription feature. Returns the current server state
  * @summary Report server metrics
  */
 const serversMeControllerReportMetricsV1 = (
     reportServerMetricsRequestDto: ReportServerMetricsRequestDto, options?: AxiosRequestConfig
- ): Promise<AxiosResponse<ServerMetricsSettingsDto>> => {
+ ): Promise<AxiosResponse<ServerMeDto>> => {
     return axiosInstance.post(
       `/v1/servers/me/metrics`,
       reportServerMetricsRequestDto,options
@@ -351,9 +380,9 @@ const getServerAuthControllerRefreshTokenV1Url = () => {
   });
 }
 
-return {serversMeControllerGetMetricsSettingsV1,serversMeControllerReportMetricsV1,serverAuthControllerClaimServerV1,serverAuthControllerUnlinkServerV1,serverAuthControllerRefreshTokenV1,getServersMeControllerGetMetricsSettingsV1Url,getServersMeControllerReportMetricsV1Url,getServerAuthControllerClaimServerV1Url,getServerAuthControllerUnlinkServerV1Url,getServerAuthControllerRefreshTokenV1Url}};
-export type ServersMeControllerGetMetricsSettingsV1Result = AxiosResponse<ServerMetricsSettingsDto>
-export type ServersMeControllerReportMetricsV1Result = AxiosResponse<ServerMetricsSettingsDto>
+return {serversMeControllerGetMeV1,serversMeControllerReportMetricsV1,serverAuthControllerClaimServerV1,serverAuthControllerUnlinkServerV1,serverAuthControllerRefreshTokenV1,getServersMeControllerGetMeV1Url,getServersMeControllerReportMetricsV1Url,getServerAuthControllerClaimServerV1Url,getServerAuthControllerUnlinkServerV1Url,getServerAuthControllerRefreshTokenV1Url}};
+export type ServersMeControllerGetMeV1Result = AxiosResponse<ServerMeDto>
+export type ServersMeControllerReportMetricsV1Result = AxiosResponse<ServerMeDto>
 export type ServerAuthControllerClaimServerV1Result = AxiosResponse<ClaimServerResponseDto>
 export type ServerAuthControllerUnlinkServerV1Result = AxiosResponse<void>
 export type ServerAuthControllerRefreshTokenV1Result = AxiosResponse<ServerAuthTokenPairDto>

@@ -3,7 +3,7 @@ import axios from 'axios';
 import { ApiService } from '../src/services/api/apiService.js';
 import { jsonResponse } from './helpers/index.js';
 
-const CONFIG = { updateIntervalSeconds: 300, publishSystemInfo: false };
+const ME = { linkStatus: 'LINKED', features: ['base'], pollIntervalSeconds: 300, metricsSettings: null };
 
 describe('ApiService authenticated requests', () => {
   let api: ApiService;
@@ -28,9 +28,9 @@ describe('ApiService authenticated requests', () => {
   it('retries once with a fresh token after a 401', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({}, 401))
-      .mockResolvedValueOnce(jsonResponse(CONFIG));
+      .mockResolvedValueOnce(jsonResponse(ME));
 
-    expect(await api.getMetricsConfig()).toEqual(CONFIG);
+    expect(await api.getServerMe()).toEqual(ME);
 
     expect(provider.rotateRejectedToken).toHaveBeenCalledWith('tok_old');
     expect(authHeader(fetchSpy, 0)).toBe('Bearer tok_old');
@@ -51,7 +51,7 @@ describe('ApiService authenticated requests', () => {
   it('does not retry other errors', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 500));
 
-    await expect(api.getMetricsConfig()).rejects.toMatchObject({ response: { status: 500 } });
+    await expect(api.getServerMe()).rejects.toMatchObject({ response: { status: 500 } });
 
     expect(fetchSpy).toHaveBeenCalledOnce();
     expect(provider.rotateRejectedToken).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ describe('ApiService authenticated requests', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const bare = new ApiService({ axiosInstance: axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }) });
 
-    await expect(bare.getMetricsConfig()).rejects.toThrow('no access token provider');
+    await expect(bare.getServerMe()).rejects.toThrow('no access token provider');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

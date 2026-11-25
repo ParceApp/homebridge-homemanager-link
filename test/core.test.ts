@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomemanagerCore } from '../src/core.js';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
+import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.js';
 import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
 
 describe('HomemanagerCore session workers', () => {
@@ -21,6 +22,8 @@ describe('HomemanagerCore session workers', () => {
   it('starts session workers once on link and stops them on unlink', async () => {
     const start = vi.spyOn(MetricsWorker.prototype, 'start').mockResolvedValue();
     const stop = vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
+    const startReport = vi.spyOn(ReportWorker.prototype, 'start').mockResolvedValue();
+    vi.spyOn(ReportWorker.prototype, 'stop').mockResolvedValue();
     // eslint-disable-next-line dot-notation -- bracket access is how TS allows reaching a private member
     const api = core['_apiService'];
     const tokens = { accessToken: makeAccessToken(), refreshToken: 'ref_1' };
@@ -30,6 +33,7 @@ describe('HomemanagerCore session workers', () => {
     core._linkService.start();
     await core._linkService.claim('reg_abc');
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(startReport).toHaveBeenCalledTimes(1);
 
     await core._linkService.unlink();
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
@@ -38,9 +42,11 @@ describe('HomemanagerCore session workers', () => {
 
   it('on stop, stops rotating before the shutdown report, then stops the session workers', async () => {
     vi.spyOn(MetricsWorker.prototype, 'start').mockResolvedValue();
-    const stopWorker = vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
+    vi.spyOn(MetricsWorker.prototype, 'stop').mockResolvedValue();
+    vi.spyOn(ReportWorker.prototype, 'start').mockResolvedValue();
+    const stopWorker = vi.spyOn(ReportWorker.prototype, 'stop').mockResolvedValue();
     let finishReport!: () => void;
-    const report = vi.spyOn(MetricsWorker.prototype, 'beforeShutdown')
+    const report = vi.spyOn(ReportWorker.prototype, 'beforeShutdown')
       .mockReturnValue(new Promise((resolve) => (finishReport = resolve)));
     const stopLink = vi.spyOn(core._linkService, 'stop');
     // eslint-disable-next-line dot-notation -- bracket access is how TS allows reaching a private member

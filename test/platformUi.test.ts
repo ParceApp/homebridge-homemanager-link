@@ -6,8 +6,6 @@ import { resolvePlatformUi, type PlatformUi } from '../src/platformUi/platformUi
 import { UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
 import { decodeJwtPayload } from '../src/util/jwt.js';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import type { ApiService } from '../src/services/api/apiService.js';
-import type { API } from 'homebridge';
 import { makeLog, makeTempDir } from './helpers/index.js';
 
 const SECRET = 'test-secret';
@@ -102,19 +100,21 @@ describe('UixPlatformUi', () => {
 
 describe('MetricsWorker platform support', () => {
   const makeWorker = (platformUi: PlatformUi | undefined) => {
-    const apiService = { getMetricsConfig: vi.fn() } as unknown as ApiService;
     const log = makeLog();
-    const worker = new MetricsWorker(apiService, {} as API, platformUi, log);
-    return { worker, apiService, log };
+    const worker = new MetricsWorker(platformUi, log);
+    return { worker, log };
   };
 
   it.each([
     ['no UI', undefined],
     ['an unsupported platform', { kind: 'HO', endpoint: { baseUrl: '', rejectUnauthorized: true }, getServiceToken: vi.fn() }],
-  ] as const)('warns and sends nothing with %s', async (_, platformUi) => {
-    const { worker, apiService, log } = makeWorker(platformUi as PlatformUi | undefined);
+  ] as const)('warns and collects nothing with %s', async (_, platformUi) => {
+    const { worker, log } = makeWorker(platformUi as PlatformUi | undefined);
     await worker.start();
     expect(log.warn).toHaveBeenCalledOnce();
-    expect(apiService.getMetricsConfig).not.toHaveBeenCalled();
+    const publish = { publishSystemInfo: true, publishSystemStatus: true, publishIntegrations: true, publishBridges: true };
+    const settings = { ...publish, maxEventReportsPerUpdateInterval: 1 };
+    expect(await worker.collect(settings)).toEqual({});
+    expect(await worker.bridgesAtShutdown()).toEqual([]);
   });
 });
