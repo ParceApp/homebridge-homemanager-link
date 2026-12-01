@@ -230,6 +230,30 @@ export interface ServerIntegrationDto {
   preferBetas?: boolean | null;
 }
 
+export type ServerBridgeEventDtoStatus = typeof ServerBridgeEventDtoStatus[keyof typeof ServerBridgeEventDtoStatus];
+
+
+export const ServerBridgeEventDtoStatus = {
+  PENDING: 'PENDING',
+  OK: 'OK',
+  DOWN: 'DOWN',
+} as const;
+
+export interface ServerBridgeEventDto {
+  id: string;
+  /** When the plugin saw the change, on its clock */
+  at: string;
+  /** @maxLength 255 */
+  username: string;
+  status: ServerBridgeEventDtoStatus;
+  manuallyStopped: boolean;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  pid?: number | null;
+}
+
 export interface ReportServerMetricsRequestDto {
   systemInfo?: ServerSystemInfoDto;
   systemStatus?: ServerSystemStatusDto;
@@ -237,6 +261,13 @@ export interface ReportServerMetricsRequestDto {
   bridges?: ServerBridgeDto[];
   /** @maxItems 500 */
   integrations?: ServerIntegrationDto[];
+  /** The plugin's clock when sending, used to move the bridge event times to the server clock */
+  sentAt?: string;
+  /**
+     * Bridge status changes in the order the plugin saw them, including ones already sent but not acknowledged. Only applied together with bridges
+     * @maxItems 500
+     */
+  bridgeEvents?: ServerBridgeEventDto[];
 }
 
 export interface ServerAuthTokenPairDto {

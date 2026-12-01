@@ -23,7 +23,7 @@ const withSettings = (settings: Partial<ServerMetricsSettingsDto>): ServerMeDto 
 
 describe('ReportWorker', () => {
   let api: { getServerMe: ReturnType<typeof vi.fn>; reportMetrics: ReturnType<typeof vi.fn> };
-  let metrics: { collect: ReturnType<typeof vi.fn>; bridgesAtShutdown: ReturnType<typeof vi.fn> };
+  let metrics: { collect: ReturnType<typeof vi.fn>; shutdownReport: ReturnType<typeof vi.fn>; acknowledge: ReturnType<typeof vi.fn> };
   let linkService: { setSuspended: ReturnType<typeof vi.fn> };
   let log: Logging;
   let worker: ReportWorker;
@@ -39,7 +39,8 @@ describe('ReportWorker', () => {
         bridges: settings.publishBridges ? [] : undefined,
         integrations: settings.publishIntegrations ? [] : undefined,
       })),
-      bridgesAtShutdown: vi.fn().mockResolvedValue([]),
+      shutdownReport: vi.fn().mockResolvedValue(undefined),
+      acknowledge: vi.fn(),
     };
     log = makeLog();
     linkService = { setSuspended: vi.fn() };
@@ -61,7 +62,7 @@ describe('ReportWorker', () => {
   it('fetches the state and reports in the first run, then only reports', async () => {
     await started();
     expect(api.getServerMe).toHaveBeenCalledTimes(1);
-    expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: [] }));
+    expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: [] }), undefined);
 
     await vi.advanceTimersByTimeAsync(INTERVAL_MS);
     expect(api.getServerMe).toHaveBeenCalledTimes(1);
@@ -171,7 +172,7 @@ describe('ReportWorker', () => {
     });
 
     it('sends no event or shutdown report', async () => {
-      metrics.bridgesAtShutdown.mockResolvedValue([{ username: 'AA', status: 'DOWN' }]);
+      metrics.shutdownReport.mockResolvedValue({ bridges: [{ username: 'AA', status: 'DOWN' }] });
       await worker.start();
       await vi.advanceTimersByTimeAsync(0);
 
@@ -212,7 +213,7 @@ describe('ReportWorker', () => {
 
       await worker.reportEvent(['publishBridges']);
       expect(api.reportMetrics).toHaveBeenCalledTimes(2);
-      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: [] }));
+      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ bridges: [] }), undefined);
 
       await vi.advanceTimersByTimeAsync(INTERVAL_MS);
       expect(api.reportMetrics).toHaveBeenCalledTimes(3);
@@ -249,7 +250,7 @@ describe('ReportWorker', () => {
 
       await worker.reportEvent(['publishIntegrations']);
       expect(api.reportMetrics).toHaveBeenCalledTimes(2);
-      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ integrations: [] }));
+      expect(api.reportMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ integrations: [] }), undefined);
     });
 
     it('sends nothing after stop()', async () => {
@@ -269,7 +270,7 @@ describe('ReportWorker', () => {
     };
 
     it('reports only the bridges, with the shutdown timeout', async () => {
-      metrics.bridgesAtShutdown.mockResolvedValue(bridges);
+      metrics.shutdownReport.mockResolvedValue({ bridges });
       await startedAndCleared();
 
       await worker.beforeShutdown();
@@ -279,8 +280,8 @@ describe('ReportWorker', () => {
     });
 
     it('sends no other report while the shutdown report is under way', async () => {
-      let finish!: (value: unknown[]) => void;
-      metrics.bridgesAtShutdown.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      let finish!: (value: unknown) => void;
+      metrics.shutdownReport.mockReturnValue(new Promise((resolve) => (finish = resolve)));
       await startedAndCleared();
 
       const report = worker.beforeShutdown();
@@ -288,13 +289,13 @@ describe('ReportWorker', () => {
       await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2);
       expect(api.reportMetrics).not.toHaveBeenCalled();
 
-      finish(bridges);
+      finish({ bridges });
       await report;
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
     });
 
     it('sends nothing once the event report cap is reached', async () => {
-      metrics.bridgesAtShutdown.mockResolvedValue(bridges);
+      metrics.shutdownReport.mockResolvedValue({ bridges });
       await startedAndCleared();
       for (let i = 0; i < SETTINGS.maxEventReportsPerUpdateInterval; i++) {
         await worker.reportEvent(['publishBridges']);
@@ -308,7 +309,7 @@ describe('ReportWorker', () => {
 
     it('counts towards the event report cap', async () => {
       api.reportMetrics.mockResolvedValue(withSettings({ maxEventReportsPerUpdateInterval: 1 }));
-      metrics.bridgesAtShutdown.mockResolvedValue(bridges);
+      metrics.shutdownReport.mockResolvedValue({ bridges });
       await startedAndCleared();
 
       await worker.beforeShutdown();
@@ -326,7 +327,7 @@ describe('ReportWorker', () => {
       expect(api.reportMetrics).not.toHaveBeenCalled();
 
       await worker.stop();
-      metrics.bridgesAtShutdown.mockResolvedValue(bridges);
+      metrics.shutdownReport.mockResolvedValue({ bridges });
       api.getServerMe.mockResolvedValue(withSettings({ publishBridges: false }));
       api.reportMetrics.mockResolvedValue(withSettings({ publishBridges: false }));
       await worker.start();
@@ -336,13 +337,59 @@ describe('ReportWorker', () => {
       expect(api.reportMetrics).not.toHaveBeenCalled();
     });
 
+    it('is skipped while another report is still running', async () => {
+      metrics.shutdownReport.mockResolvedValue({ bridges });
+      await startedAndCleared();
+      let respond!: (me: ServerMeDto) => void;
+      api.reportMetrics.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      const running = worker.reportEvent(['publishBridges']);
+      await vi.advanceTimersByTimeAsync(0);
+
+      await worker.beforeShutdown();
+
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+      respond(ME);
+      await running;
+    });
+
     it('does not reject when the report fails', async () => {
-      metrics.bridgesAtShutdown.mockResolvedValue(bridges);
+      metrics.shutdownReport.mockResolvedValue({ bridges });
       await startedAndCleared();
       api.reportMetrics.mockRejectedValueOnce(new Error('offline'));
 
       await expect(worker.beforeShutdown()).resolves.toBeUndefined();
       expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Shutdown report failed'));
+    });
+  });
+
+  describe('bridge events', () => {
+    it('acknowledges a report only after the API accepted it', async () => {
+      await started();
+      const accepted = await metrics.collect.mock.results[0].value;
+      expect(metrics.acknowledge).toHaveBeenCalledWith(accepted);
+
+      metrics.acknowledge.mockClear();
+      api.reportMetrics.mockRejectedValueOnce(new Error('500'));
+      await worker.reportEvent(['publishBridges']);
+      expect(metrics.acknowledge).not.toHaveBeenCalled();
+    });
+
+    it('lets a change report wait for a running regular report', async () => {
+      let respond!: (me: ServerMeDto) => void;
+      api.reportMetrics.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+
+      const change = worker.reportEvent(['publishBridges']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+
+      respond(ME);
+      await change;
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+      // collected after the first report finished, so it carries the latest events
+      expect(metrics.collect).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -6,7 +6,6 @@ import type { PlatformUi } from '../../platformUi/platformUi.js';
 import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
 import {
   ReportServerMetricsRequestDto,
-  ServerBridgeDto,
   ServerMetricsSettingsDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 import { BRIDGE_EVENT_DEBOUNCE_MS } from '../../settings.js';
@@ -68,16 +67,36 @@ export class MetricsWorker implements ISessionWorker {
       return {};
     }
 
+    if (!settings.publishBridges) {
+      metrics.clearBridgeEvents();
+    }
+
     return {
       systemInfo: settings.publishSystemInfo ? await metrics.systemInfo : undefined,
       systemStatus: settings.publishSystemStatus ? await metrics.systemStatus : undefined,
       integrations: settings.publishIntegrations ? await metrics.integrations : undefined,
       bridges: settings.publishBridges ? await metrics.bridges : undefined,
+      bridgeEvents: settings.publishBridges ? metrics.bridgeEvents : undefined,
+      sentAt: new Date().toISOString(),
     };
   }
 
-  async bridgesAtShutdown(): Promise<ServerBridgeDto[]> {
-    return this._platformMetrics?.bridgesAtShutdown() ?? [];
+  /** The bridges at shutdown with the events leading there, or undefined without bridge data. */
+  async shutdownReport(): Promise<ReportServerMetricsRequestDto | undefined> {
+    const metrics = this._platformMetrics;
+    const bridges = await metrics?.bridgesAtShutdown();
+    if (!metrics || !bridges?.length) {
+      return undefined;
+    }
+    return { bridges, bridgeEvents: metrics.bridgeEvents, sentAt: new Date().toISOString() };
+  }
+
+  /** Called after the API accepted the report: its bridge events need not be sent again. */
+  acknowledge(report: ReportServerMetricsRequestDto): void {
+    const lastId = report.bridgeEvents?.at(-1)?.id;
+    if (lastId) {
+      this._platformMetrics?.acknowledgeBridgeEvents(lastId);
+    }
   }
 
   private _onChange(kind: EventKind): void {

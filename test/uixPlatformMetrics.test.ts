@@ -66,7 +66,7 @@ describe('UixPlatformMetrics bridges', () => {
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(await metrics.bridges).toEqual([
-      { username: MAIN_USERNAME, name: 'Homebridge', type: 'MAIN', status: 'OK', plugin: null, manuallyStopped: false },
+      { username: MAIN_USERNAME, name: 'Homebridge', type: 'MAIN', status: 'OK', plugin: null, manuallyStopped: false, pid: process.pid },
       { username: CHILD.username, name: CHILD.name, type: 'CHILD', status: 'OK', plugin: CHILD.plugin, manuallyStopped: false },
     ]);
     expect(onBridgesChange).not.toHaveBeenCalled();
@@ -85,6 +85,40 @@ describe('UixPlatformMetrics bridges', () => {
 
     statusSocket.push('homebridge-status', { status: 'pending' });
     expect(onBridgesChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('records the first snapshot and every change as bridge events, oldest first', async () => {
+    await metrics.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    childSocket.push('child-bridge-status-update', { ...CHILD, paired: false });
+    childSocket.push('child-bridge-status-update', { ...CHILD, status: 'pending', pid: 42 });
+
+    const events = metrics.bridgeEvents;
+    expect(events.map(({ username, status, pid }) => [username, status, pid])).toEqual([
+      [MAIN_USERNAME, 'OK', process.pid],
+      [CHILD.username, 'OK', null],
+      [CHILD.username, 'PENDING', 42],
+    ]);
+    expect(new Set(events.map((event) => event.id)).size).toBe(3);
+
+    metrics.acknowledgeBridgeEvents(events[1].id);
+    expect(metrics.bridgeEvents).toEqual([events[2]]);
+    // an id the buffer no longer holds drops nothing
+    metrics.acknowledgeBridgeEvents('gone');
+    expect(metrics.bridgeEvents).toEqual([events[2]]);
+
+    await metrics.stop();
+    expect(metrics.bridgeEvents).toEqual([]);
+  });
+
+  it('reports the parent pid for the main bridge when running inside a child bridge', async () => {
+    childSocket = fakeSocket(async () => [{ ...CHILD, pid: process.pid }]);
+    metrics = makeMetrics();
+
+    await metrics.start();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect((await metrics.bridges).find((bridge) => bridge.type === 'MAIN')?.pid).toBe(process.ppid);
   });
 
   it('does not reject unhandled when the snapshot fails because stop() disconnected', async () => {

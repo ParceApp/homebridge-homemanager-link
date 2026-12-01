@@ -115,6 +115,6 @@ describe('MetricsWorker platform support', () => {
     const publish = { publishSystemInfo: true, publishSystemStatus: true, publishIntegrations: true, publishBridges: true };
     const settings = { ...publish, maxEventReportsPerUpdateInterval: 1 };
     expect(await worker.collect(settings)).toEqual({});
-    expect(await worker.bridgesAtShutdown()).toEqual([]);
+    expect(await worker.shutdownReport()).toBeUndefined();
   });
 });

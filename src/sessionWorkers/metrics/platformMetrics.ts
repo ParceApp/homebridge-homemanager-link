@@ -1,5 +1,6 @@
 import {
   ServerBridgeDto,
+  ServerBridgeEventDto,
   ServerIntegrationDto,
   ServerSystemInfoDto,
   ServerSystemStatusDto,
@@ -20,6 +21,11 @@ export abstract class PlatformMetrics {
 
   abstract get bridges(): Promise<ServerBridgeDto[]>
 
-  /** The latest bridges at shutdown, those going down marked as such. Empty without bridge data. */
   abstract bridgesAtShutdown(): Promise<ServerBridgeDto[]>
+
+  abstract get bridgeEvents(): ServerBridgeEventDto[]
+
+  abstract acknowledgeBridgeEvents(lastId: string): void
+
+  abstract clearBridgeEvents(): void
 }

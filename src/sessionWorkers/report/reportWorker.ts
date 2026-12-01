@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import { ISessionWorker } from '../sessionWorker.js';
 import type { EventKind, MetricsWorker } from '../metrics/metricsWorker.js';
 import {
+  ReportServerMetricsRequestDto,
   ServerMeDto,
   ServerMeDtoFeaturesItem,
   ServerMeDtoLinkStatus,
@@ -11,6 +12,7 @@ import {
 import { ApiService } from '../../services/api/apiService.js';
 import type { LinkService } from '../../services/link/linkService.js';
 import { Backoff } from '../../util/backoff.js';
+import { AsyncMutex } from '../../util/mutex.js';
 import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
 
 export class ReportWorker implements ISessionWorker {
@@ -21,6 +23,8 @@ export class ReportWorker implements ISessionWorker {
   private _session = 0;
   private _eventReportsInCurrentUpdateInterval = 0;
   private _shuttingDown = false;
+  /** One report at a time: an older, shorter bridge event list must not reach the API after a newer one. */
+  private readonly _reportMutex = new AsyncMutex();
 
   constructor(
     private readonly _apiService: ApiService,
@@ -61,14 +65,20 @@ export class ReportWorker implements ISessionWorker {
       return;
     }
 
+    // Homebridge kills the process soon; the next start still shows the restart through the new pid
+    if (this._reportMutex.isLocked()) {
+      this._log.debug('Shutdown not reported: a report is still running.');
+      return;
+    }
+
     try {
-      const bridges = await this._metrics.bridgesAtShutdown();
-      if (bridges.length === 0) {
+      const report = await this._metrics.shutdownReport();
+      if (!report) {
         return;
       }
 
       this._eventReportsInCurrentUpdateInterval++;
-      await this._apiService.reportMetrics({ bridges }, { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
+      await this._report(() => Promise.resolve(report), { timeout: SHUTDOWN_REPORT_TIMEOUT_MS });
     } catch (err) {
       this._log.warn(`Shutdown report failed (${String(err)}).`);
     }
@@ -91,7 +101,7 @@ export class ReportWorker implements ISessionWorker {
 
     this._eventReportsInCurrentUpdateInterval++;
     try {
-      const me = await this._apiService.reportMetrics(await this._metrics.collect(metricsSettings));
+      const me = await this._report(() => this._metrics.collect(metricsSettings));
       if (session === this._session) {
         this._applyServerMe(me);
       }
@@ -125,7 +135,7 @@ export class ReportWorker implements ISessionWorker {
       }
 
       if (metricsSettings) {
-        me = await this._apiService.reportMetrics(await this._metrics.collect(metricsSettings));
+        me = await this._report(() => this._metrics.collect(metricsSettings));
         if (session !== this._session) {
           return;
         }
@@ -150,6 +160,16 @@ export class ReportWorker implements ISessionWorker {
     }
 
     this._schedule(delayMs);
+  }
+
+  /** Collects inside the lock, so the report carries the latest events. */
+  private _report(collect: () => Promise<ReportServerMetricsRequestDto>, options?: { timeout?: number }): Promise<ServerMeDto> {
+    return this._reportMutex.runExclusive(async () => {
+      const report = await collect();
+      const me = await this._apiService.reportMetrics(report, options);
+      this._metrics.acknowledge(report);
+      return me;
+    });
   }
 
   private _applyServerMe(me: ServerMeDto): void {

@@ -8,6 +8,8 @@ import { makeLog } from './helpers/index.js';
 const platformMetrics = vi.hoisted(() => ({
   onBridgesChange: (): void => {},
   onIntegrationsChange: (): void => {},
+  acknowledgeBridgeEvents: vi.fn(),
+  clearBridgeEvents: vi.fn(),
 }));
 
 vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
@@ -38,6 +40,13 @@ vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
     bridgesAtShutdown() {
       return Promise.resolve([{ username: 'AA' }]);
     }
+
+    get bridgeEvents() {
+      return [{ id: 'e1' }];
+    }
+
+    acknowledgeBridgeEvents = platformMetrics.acknowledgeBridgeEvents;
+    clearBridgeEvents = platformMetrics.clearBridgeEvents;
   },
 }));
 
@@ -74,8 +83,29 @@ describe('MetricsWorker', () => {
       systemStatus: undefined,
       integrations: undefined,
       bridges: [],
+      bridgeEvents: [{ id: 'e1' }],
+      sentAt: expect.any(String),
     });
-    expect(await worker.bridgesAtShutdown()).toEqual([{ username: 'AA' }]);
+    expect(await worker.shutdownReport()).toEqual({
+      bridges: [{ username: 'AA' }],
+      bridgeEvents: [{ id: 'e1' }],
+      sentAt: expect.any(String),
+    });
+  });
+
+  it('drops the bridge events while bridges are not published', async () => {
+    const report = await worker.collect({ ...SETTINGS, publishBridges: false });
+
+    expect(report.bridgeEvents).toBeUndefined();
+    expect(platformMetrics.clearBridgeEvents).toHaveBeenCalled();
+  });
+
+  it('acknowledges up to the last event of an accepted report', () => {
+    worker.acknowledge({ bridgeEvents: [{ id: 'e1' }, { id: 'e2' }] as never });
+    worker.acknowledge({});
+
+    expect(platformMetrics.acknowledgeBridgeEvents).toHaveBeenCalledOnce();
+    expect(platformMetrics.acknowledgeBridgeEvents).toHaveBeenCalledWith('e2');
   });
 
   it('announces a burst of changes once, after the debounce', async () => {

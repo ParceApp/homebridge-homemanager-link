@@ -12,6 +12,7 @@ import {
 import {
   ServerBridgeDto,
   ServerBridgeDtoStatus,
+  ServerBridgeEventDto,
   ServerBridgeDtoType,
   ServerIntegrationDto,
   ServerSystemInfoDto,
@@ -22,6 +23,7 @@ import { Logging } from 'homebridge';
 import { Backoff } from '../../util/backoff.js';
 import { FULL_SHUTDOWN_WAIT_MS } from '../../settings.js';
 import type { Socket } from 'socket.io-client';
+import { randomUUID } from 'node:crypto';
 
 const STATUS_POLL_INTERVAL_MS = 3_000;
 const SYSTEM_INFO_POLL_INTERVAL_MS = 60_000;
@@ -29,6 +31,7 @@ const INTEGRATIONS_POLL_INTERVAL_MS = 10_000;
 const MAX_HISTORY_ENTRIES = 200;
 const SOCKET_RECONNECT_INITIAL_MS = 1_000;
 const SOCKET_RECONNECT_MAX_MS = 60_000;
+const MAX_BRIDGE_EVENTS_PER_REPORT = 500;
 
 type HistoryKeys = 'cpuUsageHistory' | 'cpuUsageHistoryTimestamps' | 'memoryUsageHistory' | 'memoryUsageHistoryTimestamps';
 type History = { values: number[]; timestamps: string[] };
@@ -44,6 +47,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
   private _mainBridgeSeenUp = false;
   private _childBridges?: ChildBridge[];
   private _bridgesKey?: string;
+  private _bridgeEvents: ServerBridgeEventDto[] = [];
+  private readonly _recordedBridges = new Map<string, string>();
 
   private _latestStatus?: Omit<ServerSystemStatusDto, HistoryKeys>;
   private readonly _cpuLoadHistory: History = { values: [], timestamps: [] };
@@ -115,6 +120,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
     this._mainBridgeSeenUp = false;
     this._childBridges = undefined;
     this._bridgesKey = undefined;
+    this._bridgeEvents = [];
+    this._recordedBridges.clear();
   }
 
   get systemInfo(): Promise<ServerSystemInfoDto> {
@@ -133,6 +140,18 @@ export class UixPlatformMetrics extends PlatformMetrics {
     return Promise.resolve(this._toBridgeDtos());
   }
 
+  get bridgeEvents(): ServerBridgeEventDto[] {
+    return [...this._bridgeEvents];
+  }
+
+  acknowledgeBridgeEvents(lastId: string): void {
+    this._bridgeEvents.splice(0, this._bridgeEvents.findIndex((event) => event.id === lastId) + 1);
+  }
+
+  clearBridgeEvents(): void {
+    this._bridgeEvents = [];
+  }
+
   /** Marks every bridge as down on a full shutdown, otherwise only this plugin's own child bridge. */
   async bridgesAtShutdown(): Promise<ServerBridgeDto[]> {
     const known = this._toBridgeDtos();
@@ -145,9 +164,11 @@ export class UixPlatformMetrics extends PlatformMetrics {
     const fullShutdown = await this._waitForFullShutdown();
     this._log.debug(`Reporting shutdown of ${fullShutdown ? 'all bridges' : 'this child bridge'}.`);
 
-    return this._toBridgeDtos().map((bridge) => (
+    const bridges = this._toBridgeDtos().map((bridge) => (
       fullShutdown || bridge.username === own?.username ? { ...bridge, status: ServerBridgeDtoStatus.DOWN } : bridge
     ));
+    this._recordBridgeEvents(bridges);
+    return bridges;
   }
 
   /**
@@ -247,12 +268,28 @@ export class UixPlatformMetrics extends PlatformMetrics {
     if (!this._mainBridge || !this._childBridges) {
       return;
     }
-    const key = JSON.stringify(this._toBridgeDtos());
+    const bridges = this._toBridgeDtos();
+    this._recordBridgeEvents(bridges);
+    const key = JSON.stringify(bridges);
     const changed = this._bridgesKey !== undefined && key !== this._bridgesKey;
     this._bridgesKey = key;
     if (changed) {
       this._onBridgesChange();
     }
+  }
+
+  /** Appends one event per bridge whose state differs from the last recorded one, the first snapshot included. */
+  private _recordBridgeEvents(bridges: ServerBridgeDto[]): void {
+    const at = new Date().toISOString();
+    for (const { username, status, manuallyStopped, pid } of bridges) {
+      const key = JSON.stringify([status, manuallyStopped, pid ?? null]);
+      if (this._recordedBridges.get(username) === key) {
+        continue;
+      }
+      this._recordedBridges.set(username, key);
+      this._bridgeEvents.push({ id: randomUUID(), at, username, status, manuallyStopped, pid: pid ?? null });
+    }
+    this._bridgeEvents.splice(0, this._bridgeEvents.length - MAX_BRIDGE_EVENTS_PER_REPORT);
   }
 
   private _toBridgeDtos(): ServerBridgeDto[] {
@@ -263,8 +300,8 @@ export class UixPlatformMetrics extends PlatformMetrics {
         type: 'main',
         name: this._ui.bridgeConfig.name,
         username: this._ui.bridgeConfig.username,
-        // This plugin runs inside the main bridge, so it cannot be stopped from the UI while we report.
         manuallyStopped: false,
+        pid: this._childBridges?.some((child) => child.pid === process.pid) ? process.ppid : process.pid,
       });
     }
 
