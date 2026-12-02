@@ -31,7 +31,7 @@ export const FULL_SHUTDOWN_WAIT_MS = 1_000;
 export const RETRY_INITIAL_MS = 30_000;
 
 /** Upper bound for the retry delay of background requests. */
-export const RETRY_MAX_MS = 10 * 60_000;
+export const RETRY_MAX_MS = 2 * 60_000;
 
 /**
  * How long the UI server waits for the platform to answer an IPC request. Worst case: waiting for an
