@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import { UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
+import { UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.js';
 import type { ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.js';
 import { BRIDGE_EVENT_DEBOUNCE_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';

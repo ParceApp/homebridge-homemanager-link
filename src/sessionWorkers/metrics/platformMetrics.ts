@@ -6,12 +6,14 @@ import {
   ServerSystemStatusDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.js';
 
+/**
+ * PlatformMetrics are platform management UI specific (e.g. Homebridge Config UI X)
+ * and provide metrics data about the platform, its integrations and bridges, and system status.
+ */
 export abstract class PlatformMetrics {
-  // @ts-expect-error This is an abstract class, so we don't need to implement this method here
-  public start(): Promise<void> {}
+  public abstract start(): Promise<void>
 
-  // @ts-expect-error This is an abstract class, so we don't need to implement this method here
-  public stop(): Promise<void> {}
+  public abstract stop(): Promise<void>
 
   abstract get systemInfo(): Promise<ServerSystemInfoDto>
 

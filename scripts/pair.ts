@@ -90,9 +90,11 @@ function claim(accessToken: string): Promise<unknown> {
 try {
   console.log(`Logging in to ${baseUrl} as ${username}...`);
   const accessToken = await login();
+
   console.log('Starting claiming process...');
   const status = await claim(accessToken);
   console.log('Paired successfully:');
+
   console.log(JSON.stringify(status, null, 2));
 } catch (err) {
   console.error(`Pairing failed: ${(err as Error).message}`);

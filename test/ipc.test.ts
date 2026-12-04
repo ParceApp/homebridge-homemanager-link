@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomemanagerCore } from '../src/core.js';
+import { HomemanagerLinkCore } from '../src/core.js';
 import { IpcClient } from '../src/homebridge-ui/ipcClient.js';
 import { connectTo, ipcEndpoints, readFrame } from '../src/shared/ipc/socket.js';
 import { resolvePaths } from '../src/shared/paths.js';
@@ -24,12 +24,12 @@ async function rawRequest(storagePath: string, payload: string): Promise<unknown
 
 describe('IPC (IpcClient <-> IpcService)', () => {
   let storagePath: string;
-  let core: HomemanagerCore;
+  let core: HomemanagerLinkCore;
   let client: IpcClient;
 
   beforeEach(() => {
     storagePath = makeTempDir();
-    core = new HomemanagerCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
+    core = new HomemanagerLinkCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
     client = new IpcClient(storagePath, { responseTimeoutMs: 3_000 });
   });
 
@@ -118,7 +118,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
   it('does not take over a socket another live process serves', async () => {
     await core.start();
     const log = makeLog();
-    const second = new HomemanagerCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log });
+    const second = new HomemanagerLinkCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log });
     await second.start();
     second.stop();
 
@@ -128,7 +128,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
 
   it('falls back to the temp directory when the storage path is too long for a socket', async () => {
     const longPath = path.join(storagePath, 'x'.repeat(120));
-    const longCore = new HomemanagerCore({ storagePath: longPath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
+    const longCore = new HomemanagerLinkCore({ storagePath: longPath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
     await longCore.start();
     try {
       expect(await new IpcClient(longPath).getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });

@@ -3,7 +3,7 @@ import { Logging } from 'homebridge';
 import { PlatformMetrics } from './platformMetrics.js';
 import { UixPlatformMetrics } from './uixPlatformMetrics.js';
 import type { PlatformUi } from '../../platformUi/platformUi.js';
-import { UixPlatformUi } from '../../platformUi/uixPlatformUi.js';
+import { UixPlatformUi } from '../../platformUi/uix/index.js';
 import {
   ReportServerMetricsRequestDto,
   ServerMetricsSettingsDto,

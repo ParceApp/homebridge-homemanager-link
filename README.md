@@ -1,6 +1,17 @@
+<p align="center">
+    <img alt="Homemanager Link Icon" src="assets/icon.png" width="146" />
+</p>
+
+<span align="center" >
+
 # Homemanager Link
 
+---
+
+</span>
+
 Homebridge plugin that links your Homebridge server to [Homemanager Cloud](https://homemanager-app.de), so you can manage it from the Homemanager app on iPhone and iPad.
+
 
 ## Install
 
@@ -24,8 +35,6 @@ Press **Unlink Server** on the status page. The plugin revokes its cloud token a
 | Option       | Default                             | Description                                                                                  |
 |--------------|-------------------------------------|----------------------------------------------------------------------------------------------|
 | `apiBaseUrl` | `https://api.homemanager-app.de/v1` | Cloud API URL. Must use https; plain http is only accepted for localhost during development. |
-
-Credentials are stored in `<homebridge storage>/homemanager/credentials.json` with owner-only permissions.
 
 ## Development
 

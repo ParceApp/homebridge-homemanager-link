@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeApiBaseUrl } from '../src/shared/apiUrl.js';
+import { normalizeApiBaseUrl } from '../src/shared/noremalizeApiUrl.js';
 
 describe('normalizeApiBaseUrl', () => {
   it('appends /v1 and strips trailing slashes', () => {

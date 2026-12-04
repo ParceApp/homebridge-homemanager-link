@@ -1,6 +1,6 @@
 /**
- * Background work that runs only while a Link exists. Core starts it when the Link comes into
- * existence and stops it on Unlink or when Relink is required.
+ * Sesson workers only run as long a valid Homemanager Cloud session exists and the server is linked.
+ * Start is called when the link is established, and stop is called when the link is removed or relink is required.
  */
 export interface ISessionWorker {
   start(): Promise<void>;

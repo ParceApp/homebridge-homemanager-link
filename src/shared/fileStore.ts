@@ -8,8 +8,7 @@ export type ReadResult<T> =
   | { kind: 'error'; error: Error };
 
 /**
- * Reads and parses a JSON file. A missing file is distinguished from an unreadable or corrupt one,
- * so callers never mistake a broken credentials file for "not paired".
+ * Reads and parses a JSON file. A missing file is distinguished from an unreadable or corrupt one.
  */
 export function readJson<T>(filePath: string): ReadResult<T> {
   let raw: string;

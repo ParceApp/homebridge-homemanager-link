@@ -1,17 +1,17 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomemanagerCore } from '../src/core.js';
+import { HomemanagerLinkCore } from '../src/core.js';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
 import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.js';
 import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
 
 describe('HomemanagerCore session workers', () => {
   let dir: string;
-  let core: HomemanagerCore;
+  let core: HomemanagerLinkCore;
 
   beforeEach(() => {
     dir = makeTempDir();
-    core = new HomemanagerCore({ storagePath: dir, apiBaseUrl: 'http://localhost:3003', log: makeLog(), api: {} });
+    core = new HomemanagerLinkCore({ storagePath: dir, apiBaseUrl: 'http://localhost:3003', log: makeLog(), api: {} });
   });
 
   afterEach(() => {

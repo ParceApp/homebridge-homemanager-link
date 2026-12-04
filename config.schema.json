@@ -21,7 +21,7 @@
         "title": "Cloud API Base URL",
         "type": "string",
         "default": "https://api.homemanager-app.de/v1",
-        "description": "Homemanager Cloud API base URL. Must use https; plain http is only accepted for localhost during development."
+        "description": "Homemanager Cloud API base URL"
       }
     }
   },

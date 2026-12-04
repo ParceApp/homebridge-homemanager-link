@@ -8,7 +8,7 @@ import {
   MainBridge,
   StatusSocket,
   UixPlatformUi,
-} from '../../platformUi/uixPlatformUi.js';
+} from '../../platformUi/uix/index.js';
 import {
   ServerBridgeDto,
   ServerBridgeDtoStatus,
@@ -95,8 +95,6 @@ export class UixPlatformMetrics extends PlatformMetrics {
       this._every(SYSTEM_INFO_POLL_INTERVAL_MS, 'System info', async () => await this._pollSystemInfo()),
       this._every(INTEGRATIONS_POLL_INTERVAL_MS, 'Integrations', () => this._pollIntegrations()),
     ];
-
-    await super.start();
   }
 
   /** The sockets are discarded, so their listeners go with them. */
@@ -108,10 +106,12 @@ export class UixPlatformMetrics extends PlatformMetrics {
     this._latestIntegrations = undefined;
     this._integrationsKey = undefined;
     this._latestStatus = undefined;
+
     for (const history of [this._cpuLoadHistory, this._cpuTemperatureHistory, this._memoryHistory]) {
       history.values.length = 0;
       history.timestamps.length = 0;
     }
+
     this._statusSocket?.disconnect();
     this._childBridgesStatusSocket?.disconnect();
     this._statusSocket = undefined;

@@ -17,7 +17,8 @@
   },
   "keywords": [
     "homebridge-plugin",
-    "homemanager"
+    "homemanager",
+    "homemanager-link"
   ],
   "main": "dist/index.js",
   "engines": {

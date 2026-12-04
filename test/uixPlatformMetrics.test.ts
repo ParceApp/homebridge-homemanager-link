@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logging } from 'homebridge';
 import { UixPlatformMetrics } from '../src/sessionWorkers/metrics/uixPlatformMetrics.js';
-import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uixPlatformUi.js';
+import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.js';
 import { FULL_SHUTDOWN_WAIT_MS } from '../src/settings.js';
 import { makeLog } from './helpers/index.js';
 

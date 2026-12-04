@@ -1,9 +1,9 @@
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
-import { HomemanagerCore } from './core.js';
+import { HomemanagerLinkCore } from './core.js';
 import { DEFAULT_API_BASE_URL, PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
-export class HomemanagerPlatform implements DynamicPlatformPlugin {
-  public readonly core: HomemanagerCore | null = null;
+export class HomemanagerLinkPlatform implements DynamicPlatformPlugin {
+  public readonly core: HomemanagerLinkCore | null = null;
   private readonly cachedAccessories: Map<string, PlatformAccessory> = new Map();
 
   constructor(
@@ -16,7 +16,7 @@ export class HomemanagerPlatform implements DynamicPlatformPlugin {
       : DEFAULT_API_BASE_URL;
 
     try {
-      this.core = new HomemanagerCore({
+      this.core = new HomemanagerLinkCore({
         storagePath: this.api.user.storagePath(),
         apiBaseUrl,
         log: this.log,

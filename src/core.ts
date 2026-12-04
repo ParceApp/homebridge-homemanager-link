@@ -19,7 +19,7 @@ export type HomemanagerCoreOptions = {
 /**
  * Wires the platform-side modules together. Exactly one instance exists, inside the platform process.
  */
-export class HomemanagerCore {
+export class HomemanagerLinkCore {
   readonly _linkService: LinkService;
   private readonly _apiService: ApiService;
   private readonly _ipcService: IpcService;
@@ -33,12 +33,10 @@ export class HomemanagerCore {
     this._paths = resolvePaths(options.storagePath);
     this._apiService = new ApiService({ baseUrl: options.apiBaseUrl });
 
-    // Session workers run while linked, regardless of access token validity, and stop otherwise.
     this._linkService = new LinkService(this._apiService, options.storagePath, log, {
       onLinkedChange: (linked) => this.queueSessionWorkers(linked),
     });
     this._apiService.useAccessTokenProvider(this._linkService);
-
     this._ipcService = new IpcService(options.storagePath, this._linkService, options.apiBaseUrl, log);
 
     const platformUi = resolvePlatformUi(options.storagePath);
@@ -71,7 +69,14 @@ export class HomemanagerCore {
         return;
       }
       this._sessionWorkersRunning = running;
-      const results = await Promise.allSettled(this._sessionWorkers.map(async (worker) => (running ? worker.start() : worker.stop())));
+      const results = await Promise.allSettled(
+        this._sessionWorkers.map(async (worker) => {
+          return running
+            ? worker.start()
+            : worker.stop();
+        }),
+      );
+      
       for (const result of results) {
         if (result.status === 'rejected') {
           this.options.log.error(`Failed to ${running ? 'start' : 'stop'} session worker: ${String(result.reason)}`);
