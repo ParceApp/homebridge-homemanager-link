@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logging } from 'homebridge';
-import { UixPlatformMetrics } from '../src/sessionWorkers/metrics/uixPlatformMetrics.js';
-import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.js';
-import { FULL_SHUTDOWN_WAIT_MS } from '../src/settings.js';
-import { makeLog } from './helpers/index.js';
+import { UixPlatformMetrics } from '../src/sessionWorkers/metrics/uixPlatformMetrics.ts';
+import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uix/index.ts';
+import { FULL_SHUTDOWN_WAIT_MS } from '../src/settings.ts';
+import { makeLog } from './helpers/index.ts';
 
 const MAIN_USERNAME = '0E:00:00:00:00:00';
 const CHILD: ChildBridge = {

@@ -4,7 +4,7 @@ import {
   ServerIntegrationDto,
   ServerSystemInfoDto,
   ServerSystemStatusDto,
-} from '../../services/api/_gen/homemanagerCloudAPI.js';
+} from '../../services/api/_gen/homemanagerCloudAPI.ts';
 
 /**
  * PlatformMetrics are platform management UI specific (e.g. Homebridge Config UI X)

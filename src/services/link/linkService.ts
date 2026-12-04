@@ -1,35 +1,16 @@
 import type { Logging } from 'homebridge';
 import { isAxiosError } from 'axios';
-import { readJson, removeFile, writeJsonAtomic } from '../../shared/fileStore.js';
-import { resolvePaths } from '../../shared/paths.js';
-import { LinkError, type AuthTokens, type LinkStatus, AuthState } from '../../shared/ipc/protocol.js';
-import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.js';
-import { AsyncMutex } from '../../util/mutex.js';
-import { Backoff } from '../../util/backoff.js';
-import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.js';
-import { ApiService } from '../api/apiService.js';
+import { readJson, removeFile, writeJsonAtomic } from '../../shared/fileStore.ts';
+import { resolvePaths } from '../../shared/paths.ts';
+import { AuthState, type AuthTokens, LinkError } from '../../shared/ipc/protocol.ts';
+import { getMillisecondsUntilExpiry, getSubject, getTokenExpiryIso } from '../../util/jwt.ts';
+import { AsyncMutex } from '../../util/mutex.ts';
+import { Backoff } from '../../util/backoff.ts';
+import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.ts';
+import { ApiService } from '../api/index.ts';
+import { LinkServiceEvents, LinkServiceStatus, StoredCredentials } from './types.ts';
 
 const REFRESH_MARGIN_SECONDS = 90;
-
-/**
- * Contents of credentials.json. Only stable states are stored: refresh token present (linked),
- * relinkRequired, or no file at all (unpaired). The access token is never persisted.
- */
-type StoredCredentials = {
-  serverId: string;
-  refreshToken?: string;
-  relinkRequired?: boolean;
-  linkedAt: string;
-  updatedAt: string;
-}
-
-/** The Link's status; the IPC server adds apiBaseUrl when reporting it to the UI. */
-export type LinkServiceStatus = Omit<LinkStatus, 'apiBaseUrl'>;
-
-export type LinkServiceEvents = {
-  /** Called on start() with the current value, and whenever a Claim, Unlink or Relink required changes it. */
-  onLinkedChange?: (linked: boolean) => void;
-}
 
 /**
  * Owns the Link with Homemanager Cloud: Claim, Unlink, Rotation and credentials.json. Exactly one instance
@@ -273,6 +254,7 @@ export class LinkService {
       this.unsaved = null;
       this.retryBackoff.reset();
       this.log.debug('Cloud API access token refreshed.');
+
       if (this.started) {
         this.useAccessToken(tokens.accessToken);
       }
@@ -286,10 +268,12 @@ export class LinkService {
           relinkRequired: true,
           updatedAt: new Date().toISOString(),
         });
+
         this.events.onLinkedChange?.(false);
       } else {
         const delayMs = this.retryBackoff.next();
         this.log.warn(`Token refresh failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
+
         if (this.started) {
           this.schedule(delayMs);
         }

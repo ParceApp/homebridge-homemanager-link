@@ -1,14 +1,14 @@
-import { ISessionWorker } from '../sessionWorker.js';
+import { ISessionWorker } from '../sessionWorker.ts';
 import { Logging } from 'homebridge';
-import { PlatformMetrics } from './platformMetrics.js';
-import { UixPlatformMetrics } from './uixPlatformMetrics.js';
-import type { PlatformUi } from '../../platformUi/platformUi.js';
-import { UixPlatformUi } from '../../platformUi/uix/index.js';
+import { PlatformMetrics } from './platformMetrics.ts';
+import { UixPlatformMetrics } from './uixPlatformMetrics.ts';
+import type { PlatformUi } from '../../platformUi/platformUi.ts';
+import { UixPlatformUi } from '../../platformUi/uix/index.ts';
 import {
   ReportServerMetricsRequestDto,
   ServerMetricsSettingsDto,
-} from '../../services/api/_gen/homemanagerCloudAPI.js';
-import { BRIDGE_EVENT_DEBOUNCE_MS } from '../../settings.js';
+} from '../../services/api/_gen/homemanagerCloudAPI.ts';
+import { BRIDGE_EVENT_DEBOUNCE_MS } from '../../settings.ts';
 
 export type EventKind = 'publishBridges' | 'publishIntegrations';
 

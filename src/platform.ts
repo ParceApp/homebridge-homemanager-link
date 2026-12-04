@@ -1,6 +1,6 @@
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
-import { HomemanagerLinkCore } from './core.js';
-import { DEFAULT_API_BASE_URL } from './settings.js';
+import { HomemanagerLinkCore } from './core.ts';
+import { DEFAULT_API_BASE_URL } from './settings.ts';
 
 export class HomemanagerLinkPlatform implements DynamicPlatformPlugin {
   public readonly core: HomemanagerLinkCore | null = null;

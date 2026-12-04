@@ -2,11 +2,11 @@ import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolvePlatformUi, type PlatformUi } from '../src/platformUi/platformUi.js';
-import { UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.js';
-import { decodeJwtPayload } from '../src/util/jwt.js';
-import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import { makeLog, makeTempDir } from './helpers/index.js';
+import { resolvePlatformUi, type PlatformUi } from '../src/platformUi/platformUi.ts';
+import { UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.ts';
+import { decodeJwtPayload } from '../src/util/jwt.ts';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
+import { makeLog, makeTempDir } from './helpers/index.ts';
 
 const SECRET = 'test-secret';
 

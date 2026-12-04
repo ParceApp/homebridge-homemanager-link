@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import { UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.js';
-import type { ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.js';
-import { BRIDGE_EVENT_DEBOUNCE_MS } from '../src/settings.js';
-import { makeLog } from './helpers/index.js';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
+import { UixPlatformUi } from '../src/platformUi/uix/uixPlatformUi.ts';
+import type { ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.ts';
+import { BRIDGE_EVENT_DEBOUNCE_MS } from '../src/settings.ts';
+import { makeLog } from './helpers/index.ts';
 
 const platformMetrics = vi.hoisted(() => ({
   onBridgesChange: (): void => {},
@@ -12,7 +12,7 @@ const platformMetrics = vi.hoisted(() => ({
   clearBridgeEvents: vi.fn(),
 }));
 
-vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.js', () => ({
+vi.mock('../src/sessionWorkers/metrics/uixPlatformMetrics.ts', () => ({
   UixPlatformMetrics: class {
     constructor(_ui: unknown, _log: unknown, onBridgesChange: () => void, onIntegrationsChange: () => void) {
       platformMetrics.onBridgesChange = onBridgesChange;

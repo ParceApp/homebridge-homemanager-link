@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readJson, writeJsonAtomic } from '../src/shared/fileStore.js';
-import { makeTempDir } from './helpers/index.js';
+import { readJson, writeJsonAtomic } from '../src/shared/fileStore.ts';
+import { makeTempDir } from './helpers/index.ts';
 
 describe('fileStore', () => {
   let dir: string;

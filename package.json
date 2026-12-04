@@ -34,8 +34,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
-    "watch": "nodemon",
-    "pair": "node scripts/pair.ts",
+    "dev:watch": "nodemon",
+    "link": "node scripts/link.ts",
     "gen:api-client": "orval"
   },
   "dependencies": {

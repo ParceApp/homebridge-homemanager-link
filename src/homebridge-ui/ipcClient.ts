@@ -1,8 +1,8 @@
 import type net from 'node:net';
-import { IPC_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.js';
-import { connectTo, ipcEndpoints, ownedSocket, readFrame } from '../shared/ipc/socket.js';
-import type { IpcRequest, IpcResponse, LinkStatus } from '../shared/ipc/protocol.js';
-import { IPC_PROTOCOL_VERSION, LinkError } from '../shared/ipc/protocol.js';
+import { IPC_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.ts';
+import { connectTo, ipcEndpoints, ownedSocket, readFrame } from '../shared/ipc/socket.ts';
+import type { IpcRequest, IpcResponse, LinkStatus } from '../shared/ipc/protocol.ts';
+import { IPC_PROTOCOL_VERSION, LinkError } from '../shared/ipc/protocol.ts';
 
 export type UiStatus = LinkStatus & { pluginRunning: boolean };
 

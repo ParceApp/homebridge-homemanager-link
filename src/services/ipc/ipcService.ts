@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import type { Logging } from 'homebridge';
-import { IPC_CONNECT_TIMEOUT_MS } from '../../settings.js';
-import { connectTo, IPC_SOCKET_MODE, ipcEndpoints, ownedSocket, readFrame, type IpcEndpoint } from '../../shared/ipc/socket.js';
-import type { IpcRequest, IpcResponse } from '../../shared/ipc/protocol.js';
-import { IPC_PROTOCOL_VERSION, LinkError } from '../../shared/ipc/protocol.js';
-import type { LinkService } from '../link/linkService.js';
+import { IPC_CONNECT_TIMEOUT_MS } from '../../settings.ts';
+import { connectTo, IPC_SOCKET_MODE, ipcEndpoints, ownedSocket, readFrame, type IpcEndpoint } from '../../shared/ipc/socket.ts';
+import type { IpcRequest, IpcResponse, LinkErrorCode } from '../../shared/ipc/protocol.ts';
+import { IPC_PROTOCOL_VERSION, LinkError } from '../../shared/ipc/protocol.ts';
+import type { LinkService } from '../link/index.ts';
 
 /** A connected client must deliver its request within this time. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
@@ -133,23 +133,35 @@ export class IpcService {
     }
 
     try {
-      if (request.type === 'claim') {
+      switch (request.type) {
+      case 'claim':
         if (typeof request.registrationToken !== 'string' || request.registrationToken.trim() === '') {
           // noinspection ExceptionCaughtLocallyJS
           throw new LinkError('INVALID_REQUEST', 'Missing registration token');
         }
         await this.linkService.claim(request.registrationToken.trim());
-      } else if (request.type === 'unlink') {
+        break;
+      case 'unlink':
         await this.linkService.unlink();
-      } else if (request.type !== 'status') {
+        break;
+      case 'status':
+        break;
+      default:
         // noinspection ExceptionCaughtLocallyJS
         throw new LinkError('INVALID_REQUEST', 'Unknown IPC request type');
       }
+
       return { ok: true, status: { ...this.linkService.status(), apiBaseUrl: this.apiBaseUrl } };
     } catch (err) {
       const error = err instanceof LinkError
         ? { code: err.code, message: err.message }
-        : { code: 'INTERNAL' as const, message: err instanceof Error ? err.message : String(err) };
+        : {
+          code: 'INTERNAL' as LinkErrorCode,
+          message: err instanceof Error
+            ? err.message
+            : String(err),
+        };
+
       this.log.error(`IPC request (${String(request.type)}) failed: ${error.message}`);
       return { ok: false, error };
     }

@@ -10,7 +10,8 @@ const serverIdCode = (status) => '<code>' + esc(status.serverId || 'N/A') + '</c
 const STATES = {
   NOT_RUNNING: {
     color: 'danger',
-    alert: '<strong>Plugin Not Running:</strong> The Homemanager plugin platform is not running. Please verify your configuration and restart Homebridge (or its child bridge).',
+    alert: '<strong>Plugin Not Running:</strong> The Homemanager plugin platform is not running. '
+      + 'Please verify your configuration and restart Homebridge (or its child bridge).',
     badge: 'Not Running',
     serverId: () => muted('N/A'),
     dates: false,
@@ -18,7 +19,8 @@ const STATES = {
   },
   ACTIVE: {
     color: 'success',
-    alert: '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud. You can manage this server directly through the <strong>Homemanager app</strong> on your phone.',
+    alert: '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud. '
+      + 'You can manage this server directly through the <strong>Homemanager app</strong> on your phone.',
     badge: 'Linked & Active',
     serverId: serverIdCode,
     dates: true,
@@ -26,7 +28,8 @@ const STATES = {
   },
   SUSPENDED: {
     color: 'warning',
-    alert: '<strong>Subscription Inactive:</strong> This server is still linked, but your Homemanager subscription has ended. Renew your subscription in the <strong>Homemanager app</strong>.',
+    alert: '<strong>Subscription Inactive:</strong> This server is still linked, but your Homemanager subscription has ended. '
+      + 'Renew your subscription in the <strong>Homemanager app</strong>.',
     badge: 'Suspended',
     serverId: serverIdCode,
     dates: true,
@@ -34,7 +37,8 @@ const STATES = {
   },
   RELINK_REQUIRED: {
     color: 'warning',
-    alert: '<strong>Relink Required:</strong> Your cloud session has expired or the token was rotated. Please open the Homemanager app to re-authorize this server.',
+    alert: '<strong>Relink Required:</strong> Your cloud session has expired or the token was rotated. '
+      + 'Please open the Homemanager app to re-authorize this server.',
     badge: 'Relink Required',
     serverId: serverIdCode,
     dates: false,

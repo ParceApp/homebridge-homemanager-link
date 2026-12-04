@@ -1,6 +1,6 @@
-import { getHomemanagerCloudAPI, ReportServerMetricsRequestDto } from './_gen/homemanagerCloudAPI.js';
+import { getHomemanagerCloudAPI, ReportServerMetricsRequestDto } from './_gen/homemanagerCloudAPI.ts';
 import axios, { AxiosInstance, AxiosResponse, isAxiosError } from 'axios';
-import { HTTP_TIMEOUT_MS } from '../../settings.js';
+import { HTTP_TIMEOUT_MS } from '../../settings.ts';
 
 type HmCloudApi = ReturnType<typeof getHomemanagerCloudAPI>;
 type AuthHeaders = { Authorization: string };

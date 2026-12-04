@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomemanagerLinkCore } from '../src/core.js';
-import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.js';
-import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
+import { HomemanagerLinkCore } from '../src/core.ts';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
+import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.ts';
+import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
 
 describe('HomemanagerCore session workers', () => {
   let dir: string;

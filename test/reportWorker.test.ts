@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import type { Logging } from 'homebridge';
-import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.js';
-import type { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.js';
-import type { ApiService } from '../src/services/api/apiService.js';
-import type { LinkService } from '../src/services/link/linkService.js';
-import type { ServerMeDto, ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.js';
-import { RETRY_INITIAL_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../src/settings.js';
-import { makeLog } from './helpers/index.js';
+import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.ts';
+import type { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
+import type { ApiService } from '../src/services/api/index.ts';
+import type { LinkService } from '../src/services/link/index.ts';
+import type { ServerMeDto, ServerMetricsSettingsDto } from '../src/services/api/_gen/homemanagerCloudAPI.ts';
+import { RETRY_INITIAL_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../src/settings.ts';
+import { makeLog } from './helpers/index.ts';
 
 const SETTINGS: ServerMetricsSettingsDto = {
   publishSystemInfo: false,

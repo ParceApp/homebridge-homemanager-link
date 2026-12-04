@@ -1,2 +1,2 @@
-export * from './types.js';
-export * from './uixPlatformUi.js';
+export * from './types.ts';
+export * from './uixPlatformUi.ts';

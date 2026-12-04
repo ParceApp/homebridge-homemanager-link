@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { STORAGE_DIR_NAME } from '../settings.js';
+import { STORAGE_DIR_NAME } from '../settings.ts';
 
 export type StoragePaths = {
   dir: string;

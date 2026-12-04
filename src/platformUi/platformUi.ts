@@ -1,5 +1,5 @@
-import { UixPlatformUi } from './uix/index.js';
-import { ServerSystemInfoDtoPlatformKind } from '../services/api/_gen/homemanagerCloudAPI.js';
+import { UixPlatformUi } from './uix/index.ts';
+import { ServerSystemInfoDtoPlatformKind } from '../services/api/_gen/homemanagerCloudAPI.ts';
 
 export type PlatformKind = NonNullable<ServerSystemInfoDtoPlatformKind>;
 

@@ -4,8 +4,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { IPC_FRAME_BYTES } from '../../settings.js';
-import { resolvePaths } from '../paths.js';
+import { IPC_FRAME_BYTES } from '../../settings.ts';
+import { resolvePaths } from '../paths.ts';
 
 /** Mode of a IPC socket on disk: only the Homebridge user may connect. */
 export const IPC_SOCKET_MODE = 0o600;

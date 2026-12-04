@@ -1,9 +1,9 @@
 /**
- * Manually pairs this plugin with Homemanager Cloud, the same way the app does:
+ * Manually links this plugin to Homemanager Cloud, the same way the app does:
  * logs in to Homebridge Config UI X and sends /claim to the plugin UI server over its websocket.
  *
  * Usage:
- *   npm run pair -- --username admin --password secret --token <registrationToken> [--url http://localhost:8581] [--otp 123456]
+ *   npm run link -- --username admin --password secret --token <registrationToken> [--url http://localhost:8581] [--otp 123456]
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ const { values: args } = parseArgs({
 });
 
 if (!args.username || !args.password || !args.token) {
-  console.error('Usage: npm run pair -- --username <user> --password <pass> --token <registrationToken> [--url http://localhost:8581] [--otp <code>]');
+  console.error('Usage: npm run link -- --username <user> --password <pass> --token <registrationToken> [--url http://localhost:8581] [--otp <code>]');
   process.exit(1);
 }
 
@@ -93,10 +93,10 @@ try {
 
   console.log('Starting claiming process...');
   const status = await claim(accessToken);
-  console.log('Paired successfully:');
+  console.log('Linked successfully:');
 
   console.log(JSON.stringify(status, null, 2));
 } catch (err) {
-  console.error(`Pairing failed: ${(err as Error).message}`);
+  console.error(`Linking failed: ${(err as Error).message}`);
   process.exit(1);
 }

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import type { PlatformUi, PlatformUiEndpoint } from '../platformUi.js';
-import { readJson } from '../../shared/fileStore.js';
-import { signJwtHs256 } from '../../util/jwt.js';
-import { PLUGIN_NAME } from '../../settings.js';
+import type { PlatformUi, PlatformUiEndpoint } from '../platformUi.ts';
+import { readJson } from '../../shared/fileStore.ts';
+import { signJwtHs256 } from '../../util/jwt.ts';
+import { PLUGIN_NAME } from '../../settings.ts';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
@@ -22,7 +22,7 @@ import {
   UixConfig,
   UixPlatformConfig,
   UptimeStatus,
-} from './types.js';
+} from './types.ts';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);

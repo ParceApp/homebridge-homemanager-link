@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AsyncMutex } from '../src/util/mutex.js';
+import { AsyncMutex } from '../src/util/mutex.ts';
 
 describe('AsyncMutex', () => {
   it('serializes concurrent operations strictly', async () => {

@@ -1,4 +1,4 @@
-import { PlatformMetrics } from './platformMetrics.js';
+import { PlatformMetrics } from './platformMetrics.ts';
 import { platform } from 'node:os';
 import { pathExists } from 'fs-extra/esm';
 import {
@@ -8,7 +8,7 @@ import {
   MainBridge,
   StatusSocket,
   UixPlatformUi,
-} from '../../platformUi/uix/index.js';
+} from '../../platformUi/uix/index.ts';
 import {
   ServerBridgeDto,
   ServerBridgeDtoStatus,
@@ -18,10 +18,10 @@ import {
   ServerSystemInfoDto,
   ServerSystemInfoDtoOsType,
   ServerSystemStatusDto,
-} from '../../services/api/_gen/homemanagerCloudAPI.js';
+} from '../../services/api/_gen/homemanagerCloudAPI.ts';
 import { Logging } from 'homebridge';
-import { Backoff } from '../../util/backoff.js';
-import { FULL_SHUTDOWN_WAIT_MS } from '../../settings.js';
+import { Backoff } from '../../util/backoff.ts';
+import { FULL_SHUTDOWN_WAIT_MS } from '../../settings.ts';
 import type { Socket } from 'socket.io-client';
 import { randomUUID } from 'node:crypto';
 

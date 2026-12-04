@@ -2,11 +2,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomemanagerLinkCore } from '../src/core.js';
-import { IpcClient } from '../src/homebridge-ui/ipcClient.js';
-import { connectTo, ipcEndpoints, readFrame } from '../src/shared/ipc/socket.js';
-import { resolvePaths } from '../src/shared/paths.js';
-import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
+import { HomemanagerLinkCore } from '../src/core.ts';
+import { IpcClient } from '../src/homebridge-ui/ipcClient.ts';
+import { connectTo, ipcEndpoints, readFrame } from '../src/shared/ipc/socket.ts';
+import { resolvePaths } from '../src/shared/paths.ts';
+import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
 import axios from 'axios';
 
 axios.defaults.adapter = 'fetch';

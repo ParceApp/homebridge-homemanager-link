@@ -13,7 +13,8 @@ export type LinkErrorCode =
   | 'PLUGIN_NOT_RUNNING'
   | 'TIMEOUT'
   | 'INVALID_REQUEST'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'SERVER_ID_MISMATCH';
 
 export class LinkError extends Error {
   constructor(

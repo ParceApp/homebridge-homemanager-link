@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ipcEndpoints } from '../src/shared/ipc/socket.js';
+import { ipcEndpoints } from '../src/shared/ipc/socket.ts';
 
 describe('ipcEndpoints', () => {
   it('uses a single named pipe scoped by the storage path on Windows', () => {

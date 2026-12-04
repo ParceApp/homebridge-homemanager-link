@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Backoff } from '../src/util/backoff.js';
+import { Backoff } from '../src/util/backoff.ts';
 
 describe('Backoff', () => {
   it('doubles the delay up to the cap', () => {

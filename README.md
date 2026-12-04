@@ -13,10 +13,10 @@ Homemanager Link lets you monitor your Homebridge server remotely via the [Homem
 
 ## Prerequisites
 
-- To use this plugin, you will need to already have installed:
-  - [Node](https://nodejs.org): latest version of `v22`, `v24` or `v26`
-  - [Homebridge](https://homebridge.io): `>=v1.8.0` or above with Homebridge UI installed. Note that HOOBS is currently not supported.
-  - [Homemanager App](https://homemanager-app.de): required to link and configure your Homebridge server.
+To use this plugin, you will need to already have installed:
+  - **[Node](https://nodejs.org)**: latest version of `v22`, `v24` or `v26`
+  - **[Homebridge](https://homebridge.io)**: `>=v1.8.0` or above with Homebridge UI installed. Note that HOOBS is currently not supported.
+  - **[Homemanager App](https://homemanager-app.de)**: required to link and configure your Homebridge server.
 
 ## Setup
 

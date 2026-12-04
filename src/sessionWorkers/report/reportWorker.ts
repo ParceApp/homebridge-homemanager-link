@@ -1,19 +1,19 @@
 import { Logging } from 'homebridge';
 import { isAxiosError } from 'axios';
-import { ISessionWorker } from '../sessionWorker.js';
-import type { EventKind, MetricsWorker } from '../metrics/metricsWorker.js';
+import { ISessionWorker } from '../sessionWorker.ts';
+import type { EventKind, MetricsWorker } from '../metrics/metricsWorker.ts';
 import {
   ReportServerMetricsRequestDto,
   ServerMeDto,
   ServerMeDtoFeaturesItem,
   ServerMeDtoLinkStatus,
   ServerMetricsSettingsDto,
-} from '../../services/api/_gen/homemanagerCloudAPI.js';
-import { ApiService } from '../../services/api/apiService.js';
-import type { LinkService } from '../../services/link/linkService.js';
-import { Backoff } from '../../util/backoff.js';
-import { AsyncMutex } from '../../util/mutex.js';
-import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.js';
+} from '../../services/api/_gen/homemanagerCloudAPI.ts';
+import { ApiService } from '../../services/api/apiService.ts';
+import type { LinkService } from '../../services/link/linkService.ts';
+import { Backoff } from '../../util/backoff.ts';
+import { AsyncMutex } from '../../util/mutex.ts';
+import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.ts';
 
 export class ReportWorker implements ISessionWorker {
   private _me?: ServerMeDto;

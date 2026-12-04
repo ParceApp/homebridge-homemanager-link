@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
-import { LinkService } from '../src/services/link/linkService.js';
-import { resolvePaths } from '../src/shared/paths.js';
-import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.js';
-import { ApiService } from '../src/services/api/apiService.js';
+import { LinkService } from '../src/services/link/linkService.ts';
+import { resolvePaths } from '../src/shared/paths.ts';
+import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
+import { ApiService } from '../src/services/api/apiService.ts';
 
 describe('LinkService', () => {
   let dir: string;

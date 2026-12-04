@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
-import { ApiService } from '../src/services/api/apiService.js';
-import { jsonResponse } from './helpers/index.js';
+import { ApiService } from '../src/services/api/apiService.ts';
+import { jsonResponse } from './helpers/index.ts';
 
 const ME = { linkStatus: 'LINKED', features: ['base'], pollIntervalSeconds: 300, metricsSettings: null };
 

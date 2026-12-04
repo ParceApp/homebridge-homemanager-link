@@ -1,13 +1,13 @@
 import type { API, Logging } from 'homebridge';
-import { LinkService } from './services/link/linkService.js';
-import { IpcService } from './services/ipc/ipcService.js';
-import { ensureDir } from './shared/fileStore.js';
-import { resolvePaths, StoragePaths } from './shared/paths.js';
-import { ISessionWorker } from './sessionWorkers/sessionWorker.js';
-import { MetricsWorker } from './sessionWorkers/metrics/metricsWorker.js';
-import { ReportWorker } from './sessionWorkers/report/reportWorker.js';
-import { resolvePlatformUi } from './platformUi/platformUi.js';
-import { ApiService } from './services/api/apiService.js';
+import { LinkService } from './services/link/index.ts';
+import { IpcService } from './services/ipc/index.ts';
+import { ensureDir } from './shared/fileStore.ts';
+import { resolvePaths, StoragePaths } from './shared/paths.ts';
+import { ISessionWorker } from './sessionWorkers/sessionWorker.ts';
+import { MetricsWorker } from './sessionWorkers/metrics/metricsWorker.ts';
+import { ReportWorker } from './sessionWorkers/report/reportWorker.ts';
+import { resolvePlatformUi } from './platformUi/platformUi.ts';
+import { ApiService } from './services/api/index.ts';
 
 export type HomemanagerCoreOptions = {
   storagePath: string;
@@ -76,7 +76,7 @@ export class HomemanagerLinkCore {
             : worker.stop();
         }),
       );
-      
+
       for (const result of results) {
         if (result.status === 'rejected') {
           this.options.log.error(`Failed to ${running ? 'start' : 'stop'} session worker: ${String(result.reason)}`);

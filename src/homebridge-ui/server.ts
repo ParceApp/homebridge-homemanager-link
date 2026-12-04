@@ -1,6 +1,6 @@
 import { HomebridgePluginUiServer, RequestError } from '@homebridge/plugin-ui-utils';
-import { LinkError } from '../shared/ipc/protocol.js';
-import { IpcClient } from './ipcClient.js';
+import { LinkError } from '../shared/ipc/protocol.ts';
+import { IpcClient } from './ipcClient.ts';
 
 /**
  * Plugin UI server. This process lives only as long as the Config UI X websocket session,
