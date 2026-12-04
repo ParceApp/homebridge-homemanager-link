@@ -27,7 +27,7 @@
   },
   "scripts": {
     "build": "rimraf ./dist && tsc && npm run plugin-ui",
-    "plugin-ui": "node -e \"const fs = require('fs'); fs.mkdirSync('./dist/homebridge-ui/public', { recursive: true }); fs.copyFileSync('./src/homebridge-ui/public/index.html', './dist/homebridge-ui/public/index.html');\"",
+    "plugin-ui": "rsync -a ./src/homebridge-ui/ ./dist/homebridge-ui/",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p scripts",
     "prepublish-only": "npm run lint && npm run build",
@@ -52,7 +52,7 @@
     "eslint": "^10.9.0",
     "globals": "^17.13.0",
     "homebridge": "^2.4.0",
-    "homebridge-config-ui-x": "^5.29.0",
+    "homebridge-config-ui-x": "^5.28.0",
     "nodemon": "^3.1.14",
     "orval": "^8.37.0",
     "rimraf": "^6.1.3",

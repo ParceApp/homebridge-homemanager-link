@@ -4,7 +4,7 @@
   ],
   "ext": "ts,html,json",
   "ignore": [],
-  "exec": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
+  "exec": "npm run dev",
   "signal": "SIGTERM",
   "env": {
     "NODE_OPTIONS": "--trace-warnings"
