@@ -18,6 +18,7 @@ export interface PlatformUi {
   readonly endpoint: PlatformUiEndpoint;
   /** Value for `Authorization: Bearer ...`. Implementations cache and renew it. */
   getServiceToken(): Promise<string>;
+  getHomemanagerServerId(): string | undefined;
 }
 
 /**

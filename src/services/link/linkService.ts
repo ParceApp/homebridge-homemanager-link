@@ -9,6 +9,7 @@ import { Backoff } from '../../util/backoff.ts';
 import { RETRY_INITIAL_MS, RETRY_MAX_MS } from '../../settings.ts';
 import { ApiService } from '../api/index.ts';
 import { LinkServiceEvents, LinkServiceStatus, StoredCredentials } from './types.ts';
+import { PlatformUi } from '../../platformUi/platformUi.ts';
 
 const REFRESH_MARGIN_SECONDS = 90;
 
@@ -31,13 +32,13 @@ export class LinkService {
   private readonly retryBackoff = new Backoff(RETRY_INITIAL_MS, RETRY_MAX_MS);
   /** Rotated tokens whose save failed. The old refresh token is spent, so retry the save, not the Rotation. */
   private unsaved: AuthTokens | null = null;
-  /** Set by the ReportWorker from the cloud's answer; never stored, the cloud is asked again after a restart. */
   private suspended = false;
 
   constructor(
     private readonly apiService: ApiService,
     storagePath: string,
     private readonly log: Logging,
+    private readonly platformUi: PlatformUi | undefined,
     private readonly events: LinkServiceEvents = {},
   ) {
     this.filePath = resolvePaths(storagePath).credentials;
@@ -99,6 +100,7 @@ export class LinkService {
     if (!this.started || !this.isLinked()) {
       throw new Error('Not linked to Homemanager Cloud.');
     }
+
     await this.rotateNow();
     if (!this.accessToken) {
       throw new Error('No access token available after refresh.');
@@ -131,6 +133,19 @@ export class LinkService {
 
       this.claiming = true;
       try {
+        const configServerId = this.platformUi?.getHomemanagerServerId();
+        if (!configServerId) {
+          throw new LinkError('SERVER_ID_MISMATCH', 'Cannot claim: Homemanager server has not been assigned a server ID yet.');
+        }
+
+        const registrationServerId = getSubject(registrationToken);
+        if (!registrationServerId) {
+          throw new LinkError('CLAIM_FAILED', 'Registration token has no subject (server id).');
+        }
+        if (registrationServerId !== configServerId) {
+          throw new LinkError('SERVER_ID_MISMATCH', 'Registration token server id does not match the configured server id.');
+        }
+
         let tokens;
         try {
           const res = await this.apiService.claimServer(registrationToken);
@@ -142,6 +157,9 @@ export class LinkService {
         const serverId = getSubject(tokens.accessToken);
         if (!serverId) {
           throw new LinkError('CLAIM_FAILED', 'Claim response access token has no subject (server id).');
+        }
+        if (serverId !== configServerId) {
+          throw new LinkError('SERVER_ID_MISMATCH', 'Claim response server id does not match the configured server id.');
         }
 
         const now = new Date().toISOString();
@@ -178,12 +196,17 @@ export class LinkService {
         }
       }
 
-      removeFile(this.filePath);
-      this.creds = null;
-      this.unreadable = false;
+      this.clearCredentials();
       this.log.info('Unlinked from Homemanager Cloud.');
-      this.events.onLinkedChange?.(false);
     });
+  }
+
+  private clearCredentials(): void {
+    this.stopRotation();
+    removeFile(this.filePath);
+    this.creds = null;
+    this.unreadable = false;
+    this.events.onLinkedChange?.(false);
   }
 
   private isLinked(): boolean {
@@ -219,6 +242,7 @@ export class LinkService {
           this.inFlight = null;
         });
     }
+
     return this.inFlight;
   }
 
@@ -240,7 +264,6 @@ export class LinkService {
   }
 
   private async rotate(): Promise<void> {
-    // Checked under the lock: an Unlink may have happened since scheduling.
     const creds = this.creds;
     if (!this.started || !creds?.refreshToken) {
       return;
@@ -253,8 +276,15 @@ export class LinkService {
       this.save({ ...creds, refreshToken: tokens.refreshToken, updatedAt: new Date().toISOString() });
       this.unsaved = null;
       this.retryBackoff.reset();
-      this.log.debug('Cloud API access token refreshed.');
 
+      const platformServerId = this.platformUi?.getHomemanagerServerId();
+      if (!platformServerId || getSubject(tokens.accessToken) !== platformServerId) {
+        this.log.error('Server ID mismatch after token refresh. Removing local credentials.');
+        this.clearCredentials();
+        return;
+      }
+
+      this.log.debug('Cloud API access token refreshed.');
       if (this.started) {
         this.useAccessToken(tokens.accessToken);
       }
@@ -278,6 +308,7 @@ export class LinkService {
           this.schedule(delayMs);
         }
       }
+
       throw err;
     }
   }

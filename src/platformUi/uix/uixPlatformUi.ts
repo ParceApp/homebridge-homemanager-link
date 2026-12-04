@@ -137,6 +137,10 @@ export class UixPlatformUi implements PlatformUi {
     return this._token;
   }
 
+  getHomemanagerServerId(): string | undefined {
+    return this._config.homemanager?.serverId;
+  }
+
   getCpuStatus() {
     return this._getRequest<CpuStatus>('/api/status/cpu');
   }

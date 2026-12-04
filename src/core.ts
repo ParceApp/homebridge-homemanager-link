@@ -33,13 +33,19 @@ export class HomemanagerLinkCore {
     this._paths = resolvePaths(options.storagePath);
     this._apiService = new ApiService({ baseUrl: options.apiBaseUrl });
 
-    this._linkService = new LinkService(this._apiService, options.storagePath, log, {
-      onLinkedChange: (linked) => this.queueSessionWorkers(linked),
-    });
+    const platformUi = resolvePlatformUi(options.storagePath);
+
+    this._linkService = new LinkService(
+      this._apiService,
+      options.storagePath,
+      log,
+      platformUi,
+      {
+        onLinkedChange: (linked) => this.queueSessionWorkers(linked),
+      },
+    );
     this._apiService.useAccessTokenProvider(this._linkService);
     this._ipcService = new IpcService(options.storagePath, this._linkService, options.apiBaseUrl, log);
-
-    const platformUi = resolvePlatformUi(options.storagePath);
 
     const metricsWorker = new MetricsWorker(platformUi, log);
     const reportWorker = new ReportWorker(this._apiService, this._linkService, metricsWorker, log);

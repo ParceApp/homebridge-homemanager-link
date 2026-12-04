@@ -3,6 +3,9 @@ import { Socket } from 'socket.io-client';
 export type UixConfig = {
   bridge: UixBridgeConfig;
   platforms?: UixPlatformConfig[];
+  homemanager?: {
+    serverId?: string;
+  }
 }
 
 export type UixPlatformConfig = {

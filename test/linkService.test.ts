@@ -5,12 +5,18 @@ import { LinkService } from '../src/services/link/linkService.ts';
 import { resolvePaths } from '../src/shared/paths.ts';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
 import { ApiService } from '../src/services/api/apiService.ts';
+import type { PlatformUi } from '../src/platformUi/platformUi.ts';
 
 describe('LinkService', () => {
   let dir: string;
   let credentialsPath: string;
   let link: LinkService;
+  let api: ApiService;
   const onLinkedChange = vi.fn();
+  /** Registration token for the configured server. */
+  const REG = makeAccessToken('srv_1');
+  let platformServerId: string | undefined;
+  const platformUi = { getHomemanagerServerId: () => platformServerId } as PlatformUi;
 
   const readCreds = () => fs.existsSync(credentialsPath) ? JSON.parse(fs.readFileSync(credentialsPath, 'utf8')) : null;
 
@@ -23,7 +29,7 @@ describe('LinkService', () => {
     writeCreds({ serverId: 'srv_1', refreshToken: 'ref_old', linkedAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' });
   }
 
-  function mockClaim(accessToken = makeAccessToken('srv_from_token')) {
+  function mockClaim(accessToken = makeAccessToken('srv_1')) {
     return vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonResponse({ tokens: { accessToken, refreshToken: 'ref_1' } }, 201),
     );
@@ -36,8 +42,9 @@ describe('LinkService', () => {
   beforeEach(() => {
     dir = makeTempDir();
     credentialsPath = resolvePaths(dir).credentials;
-    const api = new ApiService({ axiosInstance: axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }) });
-    link = new LinkService(api, dir, makeLog(), { onLinkedChange });
+    platformServerId = 'srv_1';
+    api = new ApiService({ axiosInstance: axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }) });
+    link = new LinkService(api, dir, makeLog(), platformUi, { onLinkedChange });
   });
 
   afterEach(() => {
@@ -58,30 +65,30 @@ describe('LinkService', () => {
     it('claims and takes the server id from the access token subject', async () => {
       const fetchSpy = mockClaim();
 
-      await link.claim('reg_abc');
+      await link.claim(REG);
 
-      expect(readCreds()).toMatchObject({ serverId: 'srv_from_token', refreshToken: 'ref_1' });
-      expect(link.status()).toMatchObject({ state: 'ACTIVE', serverId: 'srv_from_token' });
+      expect(readCreds()).toMatchObject({ serverId: 'srv_1', refreshToken: 'ref_1' });
+      expect(link.status()).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1' });
       expect(link.status().tokenExpiry).not.toBeNull();
       expect(onLinkedChange).toHaveBeenLastCalledWith(true);
       const req = fetchSpy.mock.calls[0][0] as Request;
       expect(req.url).toBe('http://localhost:3003/v1/auth/server/claim');
-      expect(req.headers.get('Authorization')).toBe('Bearer reg_abc');
+      expect(req.headers.get('Authorization')).toBe(`Bearer ${REG}`);
     });
 
     it('rejects a claim while already linked', async () => {
       const fetchSpy = mockClaim();
-      await link.claim('reg_abc');
+      await link.claim(REG);
       fetchSpy.mockClear();
 
-      await expect(link.claim('reg_other')).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+      await expect(link.claim(REG)).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('persists nothing when the claim fails', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({ message: 'bad token' }, 400));
 
-      await expect(link.claim('reg_bad')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
+      await expect(link.claim(REG)).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
       expect(fs.existsSync(credentialsPath)).toBe(false);
       expect(link.status().state).toBe('UNPAIRED');
     });
@@ -89,7 +96,7 @@ describe('LinkService', () => {
     it('rejects tokens without a subject', async () => {
       mockClaim(makeAccessToken(''));
 
-      await expect(link.claim('reg_abc')).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
+      await expect(link.claim(REG)).rejects.toMatchObject({ code: 'CLAIM_FAILED' });
       expect(readCreds()).toBeNull();
     });
 
@@ -97,12 +104,62 @@ describe('LinkService', () => {
       let respond!: (res: Response) => void;
       vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
 
-      const claim = link.claim('reg_abc');
+      const claim = link.claim(REG);
       await vi.waitFor(() => expect(link.status().state).toBe('PAIRING'));
       respond(jsonResponse({ tokens: { accessToken: makeAccessToken(), refreshToken: 'ref_1' } }, 201));
       await claim;
 
       expect(link.status().state).toBe('ACTIVE');
+    });
+  });
+
+  describe('Server ID verification', () => {
+    beforeEach(() => link.start());
+
+    async function expectRejectedClaim(registrationToken: string, code: string) {
+      await expect(link.claim(registrationToken)).rejects.toMatchObject({ code });
+      expect(readCreds()).toBeNull();
+      expect(link.status().state).toBe('UNPAIRED');
+      expect(onLinkedChange).not.toHaveBeenCalledWith(true);
+    }
+
+    it('rejects a claim without a platform UI, before calling the cloud', async () => {
+      link.stop();
+      link = new LinkService(api, dir, makeLog(), undefined, { onLinkedChange });
+      link.start();
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expectRejectedClaim(REG, 'SERVER_ID_MISMATCH');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a claim while the platform has no server id, before calling the cloud', async () => {
+      platformServerId = undefined;
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expectRejectedClaim(REG, 'SERVER_ID_MISMATCH');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a registration token without a subject, before calling the cloud', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expectRejectedClaim('reg_abc', 'CLAIM_FAILED');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a registration token for another server, before calling the cloud', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expectRejectedClaim(makeAccessToken('srv_other'), 'SERVER_ID_MISMATCH');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('persists nothing when the cloud answers with tokens for another server', async () => {
+      const fetchSpy = mockClaim(makeAccessToken('srv_other'));
+
+      await expectRejectedClaim(REG, 'SERVER_ID_MISMATCH');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -113,10 +170,10 @@ describe('LinkService', () => {
       expect(link.status()).toMatchObject({ state: 'RELINK_REQUIRED', serverId: 'srv_old' });
       mockClaim();
 
-      await link.claim('reg_abc');
+      await link.claim(REG);
 
       expect(readCreds().relinkRequired).toBeUndefined();
-      expect(readCreds().serverId).toBe('srv_from_token');
+      expect(readCreds().serverId).toBe('srv_1');
     });
 
     it('reports an unreadable credentials file as RELINK_REQUIRED and not linked', () => {
@@ -157,7 +214,7 @@ describe('LinkService', () => {
     it('revokes and clears, even when revoke fails', async () => {
       link.start();
       mockClaim();
-      await link.claim('reg_abc');
+      await link.claim(REG);
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('offline'));
 
       await link.unlink();
@@ -235,6 +292,33 @@ describe('LinkService', () => {
       expect(link.status().state).toBe('RELINK_REQUIRED');
       expect(onLinkedChange).toHaveBeenLastCalledWith(false);
       await expect(link.getAccessToken()).rejects.toThrow('Not linked');
+    });
+
+    it('clears only local credentials when the rotated token belongs to another server', async () => {
+      const fetchSpy = mockRotation(makeAccessToken('srv_other'));
+      link.start();
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // the refresh only, no cloud unlink
+      expect(readCreds()).toBeNull();
+      expect(link.status().state).toBe('UNPAIRED');
+      expect(onLinkedChange).toHaveBeenLastCalledWith(false);
+      // Deadlock regression: the lock must be free again.
+      await expect(link.unlink()).rejects.toMatchObject({ code: 'NOT_LINKED' });
+    });
+
+    it('clears only local credentials when the platform no longer has a server id', async () => {
+      platformServerId = undefined;
+      const fetchSpy = mockRotation();
+      link.start();
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // the refresh only, no cloud unlink
+      expect(readCreds()).toBeNull();
+      expect(link.status().state).toBe('UNPAIRED');
+      await expect(link.unlink()).rejects.toMatchObject({ code: 'NOT_LINKED' });
     });
 
     it('rotates once when the cloud rejects the current access token', async () => {

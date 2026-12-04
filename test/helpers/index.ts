@@ -34,3 +34,14 @@ export function makeTempDir(): string {
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+/** Writes a minimal Homebridge UI (UIX) install into `dir`, so resolvePlatformUi() finds it. */
+export function writeUixConfig(dir: string, serverId: string | undefined = 'srv_1'): void {
+  const config = {
+    bridge: {},
+    platforms: [{ platform: 'config', name: 'Config', port: 8581 }],
+    ...(serverId === undefined ? {} : { homemanager: { serverId } }),
+  };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  fs.writeFileSync(path.join(dir, '.uix-secrets'), JSON.stringify({ secretKey: 'test-secret' }));
+}

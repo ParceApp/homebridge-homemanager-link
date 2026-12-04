@@ -6,8 +6,10 @@ import { HomemanagerLinkCore } from '../src/core.ts';
 import { IpcClient } from '../src/homebridge-ui/ipcClient.ts';
 import { connectTo, ipcEndpoints, readFrame } from '../src/shared/ipc/socket.ts';
 import { resolvePaths } from '../src/shared/paths.ts';
-import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
+import { jsonResponse, makeAccessToken, makeLog, makeTempDir, writeUixConfig } from './helpers/index.ts';
 import axios from 'axios';
+import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
+import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.ts';
 
 axios.defaults.adapter = 'fetch';
 
@@ -29,6 +31,13 @@ describe('IPC (IpcClient <-> IpcService)', () => {
 
   beforeEach(() => {
     storagePath = makeTempDir();
+    writeUixConfig(storagePath);
+    // Session workers would call the platform UI and the cloud; these tests cover only the IPC path.
+    for (const worker of [MetricsWorker, ReportWorker]) {
+      vi.spyOn(worker.prototype, 'start').mockResolvedValue();
+      vi.spyOn(worker.prototype, 'stop').mockResolvedValue();
+      vi.spyOn(worker.prototype, 'beforeShutdown').mockResolvedValue();
+    }
     core = new HomemanagerLinkCore({ storagePath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
     client = new IpcClient(storagePath, { responseTimeoutMs: 3_000 });
   });
@@ -59,14 +68,14 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_e2e'), refreshToken: 'ref' } }, 201),
+      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_1'), refreshToken: 'ref' } }, 201),
     );
-    const linked = await client.submit('claim', 'reg_abc');
-    expect(linked).toMatchObject({ state: 'ACTIVE', serverId: 'srv_e2e', pluginRunning: true });
+    const linked = await client.submit('claim', makeAccessToken('srv_1'));
+    expect(linked).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1', pluginRunning: true });
     expect(JSON.stringify(linked)).not.toContain('ref');
     expect(fs.readdirSync(resolvePaths(storagePath).dir).sort()).toEqual(['credentials.json', 'ipc.sock']);
 
-    await expect(client.submit('claim', 'reg_again')).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+    await expect(client.submit('claim', makeAccessToken('srv_1'))).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 200));
     const unlinked = await client.submit('unlink');
@@ -81,9 +90,18 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     expect((await client.getStatus()).state).toBe('RELINK_REQUIRED');
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_fixed'), refreshToken: 'ref' } }, 201),
+      jsonResponse({ tokens: { accessToken: makeAccessToken('srv_1'), refreshToken: 'ref' } }, 201),
     );
-    expect(await client.submit('claim', 'reg')).toMatchObject({ state: 'ACTIVE', serverId: 'srv_fixed' });
+    expect(await client.submit('claim', makeAccessToken('srv_1'))).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1' });
+  });
+
+  it('reports SERVER_ID_MISMATCH to the UI for a registration token of another server', async () => {
+    await core.start();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    await expect(client.submit('claim', makeAccessToken('srv_other'))).rejects.toMatchObject({ code: 'SERVER_ID_MISMATCH' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
   });
 
   it('rejects malformed requests without executing them', async () => {

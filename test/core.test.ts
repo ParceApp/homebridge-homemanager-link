@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomemanagerLinkCore } from '../src/core.ts';
 import { MetricsWorker } from '../src/sessionWorkers/metrics/metricsWorker.ts';
 import { ReportWorker } from '../src/sessionWorkers/report/reportWorker.ts';
-import { makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
+import { makeAccessToken, makeLog, makeTempDir, writeUixConfig } from './helpers/index.ts';
 
 describe('HomemanagerCore session workers', () => {
   let dir: string;
@@ -11,12 +11,25 @@ describe('HomemanagerCore session workers', () => {
 
   beforeEach(() => {
     dir = makeTempDir();
+    writeUixConfig(dir);
     core = new HomemanagerLinkCore({ storagePath: dir, apiBaseUrl: 'http://localhost:3003', log: makeLog(), api: {} });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('starts without a platform UI and refuses to claim', async () => {
+    const bare = makeTempDir();
+    try {
+      const noUi = new HomemanagerLinkCore({ storagePath: bare, apiBaseUrl: 'http://localhost:3003', log: makeLog(), api: {} });
+      noUi._linkService.start();
+      await expect(noUi._linkService.claim(makeAccessToken('srv_1'))).rejects.toMatchObject({ code: 'SERVER_ID_MISMATCH' });
+      noUi._linkService.stop();
+    } finally {
+      fs.rmSync(bare, { recursive: true, force: true });
+    }
   });
 
   it('starts session workers once on link and stops them on unlink', async () => {
@@ -31,7 +44,7 @@ describe('HomemanagerCore session workers', () => {
     vi.spyOn(api, 'unlinkServer').mockResolvedValue({} as never);
 
     core._linkService.start();
-    await core._linkService.claim('reg_abc');
+    await core._linkService.claim(makeAccessToken('srv_1'));
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
     expect(startReport).toHaveBeenCalledTimes(1);
 
@@ -53,7 +66,7 @@ describe('HomemanagerCore session workers', () => {
     const api = core['_apiService'];
     vi.spyOn(api, 'claimServer').mockResolvedValue({ tokens: { accessToken: makeAccessToken(), refreshToken: 'ref_1' } } as never);
     core._linkService.start();
-    await core._linkService.claim('reg_abc');
+    await core._linkService.claim(makeAccessToken('srv_1'));
 
     core.stop();
     expect(stopLink.mock.invocationCallOrder[0]).toBeLessThan(report.mock.invocationCallOrder[0]);
