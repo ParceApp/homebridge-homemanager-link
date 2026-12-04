@@ -6,7 +6,7 @@
   "private": true,
   "description": "Homebridge plugin for seamless pairing and management with Homemanager Cloud.",
   "author": "ParceApp",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "homepage": "https://homemanager-app.de",
   "repository": {
     "type": "git",
