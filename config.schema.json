@@ -7,26 +7,17 @@
   "strictValidation": false,
   "schema": {
     "type": "object",
-    "required": [
-      "name"
-    ],
+    "required": [],
     "additionalProperties": false,
     "properties": {
-      "name": {
-        "title": "Name",
-        "type": "string",
-        "default": "Homemanager"
-      },
       "apiBaseUrl": {
-        "title": "Cloud API Base URL",
+        "title": "Homemanager Cloud API Base URL",
         "type": "string",
-        "default": "https://api.homemanager-app.de/v1",
-        "description": "Homemanager Cloud API base URL"
+        "default": "https://api.homemanager-app.de/v1"
       }
     }
   },
   "layout": [
-    "name",
     {
       "type": "fieldset",
       "title": "Advanced Settings",

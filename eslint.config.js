@@ -37,6 +37,14 @@ export default tseslint.config(
       globals: globals.node,
     },
   },
+  {
+    // Loaded by index.html as a classic script; Config UI X injects the `homebridge` global.
+    files: ['src/homebridge-ui/public/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, homebridge: 'readonly' },
+    },
+  },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
 );
