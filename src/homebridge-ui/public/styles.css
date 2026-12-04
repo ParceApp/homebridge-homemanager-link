@@ -20,7 +20,13 @@
   font-weight: 500 !important;
 }
 
+/* Bootstrap 5.3 colors cells via these vars; hosts without data-bs-theme="dark" leave them light */
 .dark-mode .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: #eeeeee;
+  --bs-table-active-bg: #333333;
+  --bs-table-active-color: #eeeeee;
+  background-color: transparent; /* Bootstrap 4 fallback */
   color: #eeeeee;
 }
 
