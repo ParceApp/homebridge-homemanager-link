@@ -13,7 +13,7 @@
       "apiBaseUrl": {
         "title": "Homemanager Cloud API Base URL",
         "type": "string",
-        "default": "https://api.homemanager-app.de/v1"
+        "default": "https://api.homemanager-app.de"
       }
     }
   },
