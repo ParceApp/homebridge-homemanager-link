@@ -20,7 +20,7 @@ const STATES = {
   ACTIVE: {
     color: 'success',
     alert: '<strong>Linked &amp; Active:</strong> This Homebridge instance is successfully connected to Homemanager Cloud. '
-      + 'You can manage this server directly through the <strong>Homemanager app</strong> on your phone.',
+      + 'You can monitor this server in the <strong>Homemanager app</strong>, even when you are away from home.',
     badge: 'Linked & Active',
     serverId: serverIdCode,
     dates: true,
@@ -28,8 +28,8 @@ const STATES = {
   },
   SUSPENDED: {
     color: 'warning',
-    alert: '<strong>Subscription Inactive:</strong> This server is still linked, but your Homemanager subscription has ended. '
-      + 'Renew your subscription in the <strong>Homemanager app</strong>.',
+    alert: '<strong>Subscription Inactive:</strong> This server is still linked, but your Homemanager Link subscription has ended. '
+      + 'Renew it in the <strong>Homemanager app</strong>.',
     badge: 'Suspended',
     serverId: serverIdCode,
     dates: true,
@@ -37,8 +37,8 @@ const STATES = {
   },
   RELINK_REQUIRED: {
     color: 'warning',
-    alert: '<strong>Relink Required:</strong> Your cloud session has expired or the token was rotated. '
-      + 'Please open the Homemanager app to re-authorize this server.',
+    alert: '<strong>Relink Required:</strong> The connection to Homemanager Cloud has expired. '
+      + 'Open the <strong>Homemanager app</strong> to link this server again.',
     badge: 'Relink Required',
     serverId: serverIdCode,
     dates: false,
@@ -55,8 +55,8 @@ const STATES = {
   // any other state (e.g. UNLINKED)
   DEFAULT: {
     color: 'secondary',
-    alert: '<strong>Ready to Pair:</strong> Open the Homemanager app to link this Homebridge instance with your account.',
-    badge: 'Ready to Pair',
+    alert: '<strong>Not Linked:</strong> Open the <strong>Homemanager app</strong> to link this Homebridge server to your account.',
+    badge: 'Not Linked',
     serverId: () => muted('Not linked yet'),
     dates: false,
     unlink: false,

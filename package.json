@@ -2,15 +2,14 @@
   "name": "homebridge-homemanager-link",
   "displayName": "Homemanager Link",
   "type": "module",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Homebridge plugin for seamless pairing and management with Homemanager Cloud.",
+  "version": "0.1.0-beta.0",
+  "description": "Monitor your Homebridge server from anywhere with the Homemanager App.",
   "author": "ParceApp",
   "license": "MIT",
   "homepage": "https://homemanager-app.de",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ParceApp/homebridge-homemanager-link.git"
+    "url": "git+https://github.com/ParceApp/homebridge-homemanager-link.git"
   },
   "bugs": {
     "url": "https://github.com/ParceApp/homebridge-homemanager-link/issues"
@@ -18,19 +17,28 @@
   "keywords": [
     "homebridge-plugin",
     "homemanager",
-    "homemanager-link"
+    "homemanager-link",
+    "monitoring",
+    "remote-monitoring"
   ],
   "main": "dist/index.js",
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.d.ts",
+    "config.schema.json",
+    "CHANGELOG.md"
+  ],
   "engines": {
-    "node": "^22.10.0 || ^24.0.0 || ^26.0.0",
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0",
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "scripts": {
     "build": "rimraf ./dist && tsc && npm run plugin-ui",
-    "plugin-ui": "rsync -a ./src/homebridge-ui/ ./dist/homebridge-ui/",
+    "plugin-ui": "rsync -a ./src/homebridge-ui/public/ ./dist/homebridge-ui/public/",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p scripts",
-    "prepublish-only": "npm run lint && npm run build",
+    "prepublishOnly": "npm run lint && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "npm run build && npx hb-service run -U ./test/hbConfig -P . --stdout",
@@ -59,5 +67,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.67.0",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "ws": "^8.23.2"
   }
 }
