@@ -5,6 +5,9 @@ import { type ChildBridge, UixPlatformUi } from '../src/platformUi/uix/index.ts'
 import { FULL_SHUTDOWN_WAIT_MS } from '../src/settings.ts';
 import { makeLog } from './helpers/index.ts';
 
+// The Raspberry Pi check reads the real disk, which fake timers do not wait for (flaky on slow CI runners).
+vi.mock('fs-extra/esm', () => ({ pathExists: vi.fn().mockResolvedValue(false) }));
+
 const MAIN_USERNAME = '0E:00:00:00:00:00';
 const CHILD: ChildBridge = {
   status: 'ok',
