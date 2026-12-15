@@ -132,6 +132,7 @@ export class LinkService {
       }
 
       this.claiming = true;
+      this.platformUi?.reloadConfig();
       try {
         const configServerId = this.platformUi?.getHomemanagerServerId();
         if (!configServerId) {

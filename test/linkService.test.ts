@@ -16,7 +16,7 @@ describe('LinkService', () => {
   /** Registration token for the configured server. */
   const REG = makeAccessToken('srv_1');
   let platformServerId: string | undefined;
-  const platformUi = { getHomemanagerServerId: () => platformServerId } as PlatformUi;
+  const platformUi = { getHomemanagerServerId: () => platformServerId, reloadConfig: () => {} } as PlatformUi;
 
   const readCreds = () => fs.existsSync(credentialsPath) ? JSON.parse(fs.readFileSync(credentialsPath, 'utf8')) : null;
 
