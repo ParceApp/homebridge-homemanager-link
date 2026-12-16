@@ -103,9 +103,7 @@ const STATES = {
       }
       prevState = status?.state;
 
-      const view = !status || !status.pluginRunning
-        ? STATES.NOT_RUNNING
-        : STATES[status.state] || STATES.DEFAULT;
+      const view = STATES[status?.state] || STATES.DEFAULT;
 
       statusAlert.className = 'alert mx-1 alert-' + view.color;
       statusAlert.innerHTML = view.alert;
@@ -128,7 +126,7 @@ const STATES = {
       } catch (err) {
         console.error('Failed to load status:', err);
         updateUI({
-          pluginRunning: false,
+          state: 'NOT_RUNNING',
           error: err.message || String(err),
         });
       }
@@ -198,10 +196,8 @@ const STATES = {
       showIntro();
     }
 
+    homebridge.addEventListener('status', (event) => updateUI(event.data));
     await fetchStatus();
-    setInterval(() => {
-      fetchStatus();
-    }, 2000);
   } catch (err) {
     homebridge.toast.error(err.message, 'Error');
   } finally {

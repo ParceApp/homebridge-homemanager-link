@@ -1,17 +1,24 @@
 import type net from 'node:net';
-import { IPC_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS } from '../settings.ts';
+import { IPC_CONNECT_TIMEOUT_MS, UI_RESPONSE_TIMEOUT_MS, UI_STATUS_POLL_MS } from '../settings.ts';
 import { connectTo, ipcEndpoints, ownedSocket, readFrame } from '../shared/ipc/socket.ts';
-import type { IpcRequest, IpcResponse, LinkStatus } from '../shared/ipc/protocol.ts';
+import type { AuthState, IpcRequest, IpcResponse, LinkStatus } from '../shared/ipc/protocol.ts';
 import { IPC_PROTOCOL_VERSION, LinkError } from '../shared/ipc/protocol.ts';
 
-export type UiStatus = LinkStatus & { pluginRunning: boolean };
+/** NOT_RUNNING exists only on the UI side: the platform can never report it about itself. */
+export type UiState = AuthState | 'NOT_RUNNING';
+
+export type UiStatus = Omit<LinkStatus, 'state'> & {
+  state: UiState;
+  /** Why the status could not be read, if it failed for another reason than the platform not running. */
+  error?: string;
+};
 
 export type IpcClientOptions = {
   responseTimeoutMs?: number;
 }
 
 const NOT_RUNNING: UiStatus = {
-  state: 'UNPAIRED', serverId: null, apiBaseUrl: '', tokenExpiry: null, linkedAt: null, pluginRunning: false,
+  state: 'NOT_RUNNING', serverId: null, apiBaseUrl: '', tokenExpiry: null, linkedAt: null,
 };
 
 /**
@@ -27,7 +34,6 @@ export class IpcClient {
     this.responseTimeoutMs = options.responseTimeoutMs ?? UI_RESPONSE_TIMEOUT_MS;
   }
 
-  /** @throws LinkError, except PLUGIN_NOT_RUNNING which is reported as pluginRunning: false */
   async getStatus(): Promise<UiStatus> {
     try {
       return await this.send({ type: 'status' });
@@ -37,6 +43,34 @@ export class IpcClient {
       }
       throw err;
     }
+  }
+
+  /**
+   * Calls onChange with the current status, then with every status that differs from the last one.
+   * Polls without overlapping itself; a failed read is reported as NOT_RUNNING with its error.
+   */
+  watchStatus(onChange: (status: UiStatus) => void, intervalMs: number = UI_STATUS_POLL_MS): NodeJS.Timeout {
+    let last = '';
+    let running = false;
+    const poll = async () => {
+      if (running) {
+        return;
+      }
+      running = true;
+      
+      const status = await this.getStatus().catch((err: unknown): UiStatus =>
+        ({ ...NOT_RUNNING, error: err instanceof Error ? err.message : String(err) }));
+      running = false;
+
+      const serialized = JSON.stringify(status);
+      if (serialized !== last) {
+        last = serialized;
+        onChange(status);
+      }
+    };
+
+    void poll();
+    return setInterval(() => void poll(), intervalMs);
   }
 
   /**
@@ -67,7 +101,7 @@ export class IpcClient {
       if (!response?.ok) {
         throw new LinkError(response?.error?.code ?? 'INTERNAL', response?.error?.message ?? 'Request failed');
       }
-      return { ...response.status, pluginRunning: true };
+      return response.status;
     } finally {
       socket.destroy();
     }

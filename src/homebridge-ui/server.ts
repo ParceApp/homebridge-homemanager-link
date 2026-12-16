@@ -3,8 +3,9 @@ import { LinkError } from '../shared/ipc/protocol.ts';
 import { IpcClient } from './ipcClient.ts';
 
 /**
- * Plugin UI server. This process lives only as long as the Config UI X websocket session,
- * so it holds no credentials and runs no timers: every action is relayed to the platform.
+ * Plugin UI server. This process lives only as long as the Config UI X websocket session. It holds no
+ * credentials: every action is relayed to the platform, whose status it polls only while the session is open
+ * and pushes as a 'status' event on change.
  */
 class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
   private readonly ipcClient: IpcClient;
@@ -31,6 +32,7 @@ class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
     this.onRequest('/unlink', () => this.relay(() => this.ipcClient.submit('unlink')));
 
     this.ready();
+    this.ipcClient.watchStatus((status) => this.pushEvent('status', status));
   }
 
   private async relay<T>(fn: () => Promise<T>): Promise<T> {

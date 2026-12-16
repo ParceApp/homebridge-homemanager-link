@@ -49,7 +49,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
   });
 
   it('reports PLUGIN_NOT_RUNNING when the platform never started', async () => {
-    expect((await client.getStatus()).pluginRunning).toBe(false);
+    expect((await client.getStatus()).state).toBe('NOT_RUNNING');
     await expect(client.submit('claim', 'reg')).rejects.toMatchObject({ code: 'PLUGIN_NOT_RUNNING' });
   });
 
@@ -60,18 +60,18 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     core.stop();
 
     expect(fs.existsSync(socketPath)).toBe(false);
-    expect((await client.getStatus()).pluginRunning).toBe(false);
+    expect((await client.getStatus()).state).toBe('NOT_RUNNING');
   });
 
   it('claims and unlinks end to end', async () => {
     await core.start();
-    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
+    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED' });
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonResponse({ tokens: { accessToken: makeAccessToken('srv_1'), refreshToken: 'ref' } }, 201),
     );
     const linked = await client.submit('claim', makeAccessToken('srv_1'));
-    expect(linked).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1', pluginRunning: true });
+    expect(linked).toMatchObject({ state: 'ACTIVE', serverId: 'srv_1' });
     expect(JSON.stringify(linked)).not.toContain('ref');
     expect(fs.readdirSync(resolvePaths(storagePath).dir).sort()).toEqual(['credentials.json', 'ipc.sock']);
 
@@ -80,6 +80,29 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 200));
     const unlinked = await client.submit('unlink');
     expect(unlinked).toMatchObject({ state: 'UNPAIRED', serverId: null });
+  });
+
+  it('pushes the status once and then only when it changes', async () => {
+    const pushed: string[] = [];
+    const timer = client.watchStatus((status) => pushed.push(status.state), 10);
+    try {
+      await vi.waitFor(() => expect(pushed).toEqual(['NOT_RUNNING']));
+
+      await core.start();
+      await vi.waitFor(() => expect(pushed).toEqual(['NOT_RUNNING', 'UNPAIRED']));
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        jsonResponse({ tokens: { accessToken: makeAccessToken('srv_1'), refreshToken: 'ref' } }, 201),
+      );
+      await client.submit('claim', makeAccessToken('srv_1'));
+      await vi.waitFor(() => expect(pushed).toEqual(['NOT_RUNNING', 'UNPAIRED', 'ACTIVE']));
+
+      // Several more ticks without a change push nothing.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(pushed).toEqual(['NOT_RUNNING', 'UNPAIRED', 'ACTIVE']);
+    } finally {
+      clearInterval(timer);
+    }
   });
 
   it('shows an unreadable credentials file as RELINK_REQUIRED and lets a claim replace it', async () => {
@@ -101,7 +124,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
 
     await expect(client.submit('claim', makeAccessToken('srv_other'))).rejects.toMatchObject({ code: 'SERVER_ID_MISMATCH' });
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
+    expect(await client.getStatus()).toMatchObject({ state: 'UNPAIRED' });
   });
 
   it('rejects malformed requests without executing them', async () => {
@@ -118,7 +141,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
   it('closes the connection on an oversized frame', async () => {
     await core.start();
     await expect(rawRequest(storagePath, 'x'.repeat(70 * 1024))).rejects.toThrow();
-    expect((await client.getStatus()).pluginRunning).toBe(true);
+    expect((await client.getStatus()).state).not.toBe('NOT_RUNNING');
   });
 
   it('reclaims a stale socket left by a crashed process', async () => {
@@ -130,7 +153,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     expect(fs.existsSync(socketPath)).toBe(true);
 
     await core.start();
-    expect((await client.getStatus()).pluginRunning).toBe(true);
+    expect((await client.getStatus()).state).not.toBe('NOT_RUNNING');
   });
 
   it('does not take over a socket another live process serves', async () => {
@@ -141,7 +164,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     second.stop();
 
     expect(log.error).toHaveBeenCalledWith(expect.stringContaining('already serves'));
-    expect((await client.getStatus()).pluginRunning).toBe(true);
+    expect((await client.getStatus()).state).not.toBe('NOT_RUNNING');
   });
 
   it('falls back to the temp directory when the storage path is too long for a socket', async () => {
@@ -149,7 +172,7 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     const longCore = new HomemanagerLinkCore({ storagePath: longPath, apiBaseUrl: 'http://localhost:3003/v1', log: makeLog() });
     await longCore.start();
     try {
-      expect(await new IpcClient(longPath).getStatus()).toMatchObject({ state: 'UNPAIRED', pluginRunning: true });
+      expect(await new IpcClient(longPath).getStatus()).toMatchObject({ state: 'UNPAIRED' });
     } finally {
       longCore.stop();
     }

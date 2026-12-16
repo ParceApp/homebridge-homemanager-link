@@ -39,6 +39,9 @@ export const RETRY_MAX_MS = 2 * 60_000;
  */
 export const UI_RESPONSE_TIMEOUT_MS = 35_000;
 
+/** How often the UI server checks the platform's status while a settings session is open; changes are pushed. */
+export const UI_STATUS_POLL_MS = 2_000;
+
 /** A platform that does not accept the UI server's connection within this time is treated as not running. */
 export const IPC_CONNECT_TIMEOUT_MS = 1_000;
 
