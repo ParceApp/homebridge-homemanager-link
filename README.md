@@ -15,6 +15,9 @@
 
 ---
 
+> [!IMPORTANT]
+> Homemanager Link requires **Homemanager App 5.4.0** or later.
+
 Homemanager Link connects your Homebridge server to Homemanager Cloud. The Homemanager App then shows how your server is doing, even when you are away from home, and lets you know when something needs your attention.
 
 ## Features
