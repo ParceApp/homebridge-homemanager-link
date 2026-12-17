@@ -2,6 +2,9 @@
 
 All notable changes to this project are documented in this file. This project follows [Semantic Versioning](https://semver.org).
 
+## 0.2.0-beta.1
+- Fix an issue where the plugin published the memory usage in bytes instead of MiB
+
 ## 0.2.0-beta.0
 
 - Fix an issue where the link service did not reload the platform config before starting the claiming process, which lead to claiming failures.
