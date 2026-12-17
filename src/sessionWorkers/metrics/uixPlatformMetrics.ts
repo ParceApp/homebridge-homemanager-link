@@ -32,6 +32,7 @@ const MAX_HISTORY_ENTRIES = 200;
 const SOCKET_RECONNECT_INITIAL_MS = 1_000;
 const SOCKET_RECONNECT_MAX_MS = 60_000;
 const MAX_BRIDGE_EVENTS_PER_REPORT = 500;
+const BYTES_PER_MB = 1024 * 1024;
 
 type HistoryKeys = 'cpuUsageHistory' | 'cpuUsageHistoryTimestamps' | 'memoryUsageHistory' | 'memoryUsageHistoryTimestamps';
 type History = { values: number[]; timestamps: string[] };
@@ -368,8 +369,9 @@ export class UixPlatformMetrics extends PlatformMetrics {
       ? cpuStatus.data.currentLoad / 100
       : null;
     const cpuTemperature = cpuStatus.data.cpuTemperature?.main ?? null;
-    const memoryUsage = ramStatus.data.mem && ramStatus.data.mem.total > 0
-      ? ramStatus.data.mem.active / ramStatus.data.mem.total
+    const mem = ramStatus.data.mem;
+    const memoryUsage = mem && mem.total > 0
+      ? mem.active / mem.total
       : null;
     const uptime = UixPlatformUi.uptimeToIsoStrings(uptimeStatus.data);
 
@@ -382,9 +384,9 @@ export class UixPlatformMetrics extends PlatformMetrics {
       cpuUsage: cpuUsage,
       cpuTemperature: cpuTemperature,
       cpuTemperatureUnit: 'CELSIUS',
-      memoryTotalMb: ramStatus.data.mem?.total,
-      memoryFreeMb: ramStatus.data.mem?.free,
-      memoryUsedMb: ramStatus.data.mem?.used,
+      memoryTotalMb: mem ? mem.total / BYTES_PER_MB : undefined,
+      memoryFreeMb: mem ? mem.free / BYTES_PER_MB : undefined,
+      memoryUsedMb: mem ? mem.used / BYTES_PER_MB : undefined,
       memoryUsage: memoryUsage,
       systemUpSince: uptime?.systemUpSince,
       processUpSince: uptime?.processUpSince,

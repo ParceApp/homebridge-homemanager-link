@@ -2,7 +2,7 @@
   "name": "homebridge-homemanager-link",
   "displayName": "Homemanager Link",
   "type": "module",
-  "version": "0.2.0-beta.0",
+  "version": "0.2.0-beta.1",
   "description": "Monitor your Homebridge server from anywhere with the Homemanager App.",
   "author": "ParceApp",
   "license": "MIT",

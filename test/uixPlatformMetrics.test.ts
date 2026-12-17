@@ -306,6 +306,7 @@ describe('UixPlatformMetrics socket recovery', () => {
 });
 
 describe('UixPlatformMetrics system status', () => {
+  const MB = 1024 * 1024;
   const getCpuStatus = vi.fn();
   const getRamStatus = vi.fn();
   const getUptimeStatus = vi.fn();
@@ -315,7 +316,7 @@ describe('UixPlatformMetrics system status', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     getCpuStatus.mockReset().mockResolvedValue({ data: { currentLoad: 50, cpuTemperature: { main: 40 } } });
-    getRamStatus.mockReset().mockResolvedValue({ data: { mem: { total: 1000, free: 400, used: 600, active: 500 } } });
+    getRamStatus.mockReset().mockResolvedValue({ data: { mem: { total: 1000 * MB, free: 400 * MB, used: 600 * MB, active: 500 * MB } } });
     getUptimeStatus.mockReset().mockResolvedValue({ data: {} });
     getServerInformation.mockReset().mockResolvedValue({ data: { nodeVersion: 'v1' } });
     const ui = Object.assign(Object.create(UixPlatformUi.prototype), {
@@ -342,6 +343,7 @@ describe('UixPlatformMetrics system status', () => {
     await metrics.systemStatus;
     expect(getCpuStatus).toHaveBeenCalledTimes(1);
     expect(first).toMatchObject({ cpuUsage: 0.5, memoryUsage: 0.5, cpuUsageHistory: [0.5], memoryUsageHistory: [0.5] });
+    expect(first).toMatchObject({ memoryTotalMb: 1000, memoryFreeMb: 400, memoryUsedMb: 600 });
 
     await vi.advanceTimersByTimeAsync(3000);
     const next = await metrics.systemStatus;
