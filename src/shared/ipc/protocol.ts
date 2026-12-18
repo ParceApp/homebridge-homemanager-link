@@ -29,7 +29,7 @@ export class LinkError extends Error {
 /** Bumped on any incompatible message change; the UI server and platform can run different plugin builds until a restart. */
 export const IPC_PROTOCOL_VERSION = 1;
 
-export type IpcRequestType = 'status' | 'claim' | 'unlink';
+export type IpcRequestType = 'status' | 'claim' | 'unlink' | 'refresh-subscription';
 
 export type IpcRequest = {
   v: number;

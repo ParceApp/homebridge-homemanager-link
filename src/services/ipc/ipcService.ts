@@ -6,6 +6,7 @@ import { connectTo, IPC_SOCKET_MODE, ipcEndpoints, ownedSocket, readFrame, type 
 import type { IpcRequest, IpcResponse, LinkErrorCode } from '../../shared/ipc/protocol.ts';
 import { IPC_PROTOCOL_VERSION, LinkError } from '../../shared/ipc/protocol.ts';
 import type { LinkService } from '../link/index.ts';
+import type { ReportWorker } from '../../sessionWorkers/report/reportWorker.ts';
 
 /** A connected client must deliver its request within this time. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
@@ -21,8 +22,8 @@ function listenOn(server: net.Server, socketPath: string): Promise<void> {
 }
 
 /**
- * Platform side of the IPC channel: serves claim/unlink/status requests from the plugin UI server over a
- * local socket (named pipe on Windows). One request per connection. Never sends tokens.
+ * Platform side of the IPC channel: serves claim/unlink/status/refresh-subscription requests from the plugin UI
+ * server over a local socket (named pipe on Windows). One request per connection. Never sends tokens.
  */
 export class IpcService {
   private server: net.Server | null = null;
@@ -31,6 +32,7 @@ export class IpcService {
   constructor(
     private readonly storagePath: string,
     private readonly linkService: LinkService,
+    private readonly reportWorker: ReportWorker,
     /** Reported to the UI alongside the Link status. */
     private readonly apiBaseUrl: string,
     private readonly log: Logging,
@@ -143,6 +145,9 @@ export class IpcService {
         break;
       case 'unlink':
         await this.linkService.unlink();
+        break;
+      case 'refresh-subscription':
+        this.reportWorker.refreshSubscription();
         break;
       case 'status':
         break;

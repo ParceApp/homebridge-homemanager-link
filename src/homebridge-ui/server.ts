@@ -31,6 +31,9 @@ class HomemanagerPluginUiServer extends HomebridgePluginUiServer {
 
     this.onRequest('/unlink', () => this.relay(() => this.ipcClient.submit('unlink')));
 
+    // Only triggers the check; a renewed subscription arrives as a 'status' event.
+    this.onRequest('/refresh-subscription', () => this.relay(() => this.ipcClient.submit('refresh-subscription')));
+
     this.ready();
     this.ipcClient.watchStatus((status) => this.pushEvent('status', status));
   }

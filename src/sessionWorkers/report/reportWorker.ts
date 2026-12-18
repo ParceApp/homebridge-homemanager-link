@@ -9,8 +9,8 @@ import {
   ServerMeDtoLinkStatus,
   ServerMetricsSettingsDto,
 } from '../../services/api/_gen/homemanagerCloudAPI.ts';
-import { ApiService } from '../../services/api/apiService.ts';
-import type { LinkService } from '../../services/link/linkService.ts';
+import { ApiService } from '../../services/api/index.ts';
+import type { LinkService } from '../../services/link/index.ts';
 import { Backoff } from '../../util/backoff.ts';
 import { AsyncMutex } from '../../util/mutex.ts';
 import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.ts';
@@ -110,6 +110,11 @@ export class ReportWorker implements ISessionWorker {
         this._log.warn(`Event report failed (${String(err)}). The next regular report includes it.`);
       }
     }
+  }
+
+  /** Checks right away, instead of at the next poll, whether the subscription is valid. */
+  refreshSubscription(): void {
+    this._schedule(0);
   }
 
   private _schedule(delayMs: number): void {

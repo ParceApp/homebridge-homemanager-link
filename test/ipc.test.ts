@@ -82,6 +82,14 @@ describe('IPC (IpcClient <-> IpcService)', () => {
     expect(unlinked).toMatchObject({ state: 'UNPAIRED', serverId: null });
   });
 
+  it('triggers a subscription refresh and answers with the current status', async () => {
+    const refresh = vi.spyOn(ReportWorker.prototype, 'refreshSubscription').mockReturnValue();
+    await core.start();
+
+    expect(await client.submit('refresh-subscription')).toMatchObject({ state: 'UNPAIRED' });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('pushes the status once and then only when it changes', async () => {
     const pushed: string[] = [];
     const timer = client.watchStatus((status) => pushed.push(status.state), 10);

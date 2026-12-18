@@ -45,12 +45,13 @@ export class HomemanagerLinkCore {
       },
     );
     this._apiService.useAccessTokenProvider(this._linkService);
-    this._ipcService = new IpcService(options.storagePath, this._linkService, options.apiBaseUrl, log);
 
     const metricsWorker = new MetricsWorker(platformUi, log);
     const reportWorker = new ReportWorker(this._apiService, this._linkService, metricsWorker, log);
     metricsWorker.registerOnEventListener((kinds) => void reportWorker.reportEvent(kinds));
     this._sessionWorkers.push(metricsWorker, reportWorker);
+
+    this._ipcService = new IpcService(options.storagePath, this._linkService, reportWorker, options.apiBaseUrl, log);
   }
 
   async start(): Promise<void> {

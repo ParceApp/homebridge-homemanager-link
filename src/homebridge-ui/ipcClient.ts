@@ -74,10 +74,10 @@ export class IpcClient {
   }
 
   /**
-   * Hands a claim/unlink request to the platform and returns the resulting status.
+   * Hands a claim/unlink/refresh-subscription request to the platform and returns the resulting status.
    * @throws LinkError
    */
-  submit(type: 'claim' | 'unlink', registrationToken?: string): Promise<UiStatus> {
+  submit(type: 'claim' | 'unlink' | 'refresh-subscription', registrationToken?: string): Promise<UiStatus> {
     return this.send(registrationToken === undefined ? { type } : { type, registrationToken });
   }
 

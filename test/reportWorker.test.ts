@@ -205,6 +205,33 @@ describe('ReportWorker', () => {
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
       expect(api.getServerMe).toHaveBeenCalledTimes(2);
     });
+
+    it('refreshSubscription() notices a renewal without waiting for the next poll', async () => {
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(0);
+
+      api.getServerMe.mockResolvedValue(ME);
+      worker.refreshSubscription();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(false);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshSubscription() moves the next poll to now while still suspended', async () => {
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      worker.refreshSubscription();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.getServerMe).toHaveBeenCalledTimes(2);
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(true);
+
+      await vi.advanceTimersByTimeAsync(SUSPENDED.pollIntervalSeconds * 1000 - 1);
+      expect(api.getServerMe).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(api.getServerMe).toHaveBeenCalledTimes(3);
+      expect(api.reportMetrics).not.toHaveBeenCalled();
+    });
   });
 
   describe('event reports', () => {
