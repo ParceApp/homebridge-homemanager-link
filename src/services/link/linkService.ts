@@ -234,8 +234,12 @@ export class LinkService {
     this.unsaved = null;
   }
 
-  /** Concurrent callers share one in-flight Rotation, so a single-use refresh token is never sent twice. */
-  private rotateNow(): Promise<void> {
+  /**
+   * Rotates even if the access token is still valid; does nothing when not linked.
+   * Concurrent callers share one in-flight Rotation, so a single-use refresh token is never sent twice.
+   * @throws when the Rotation fails.
+   */
+  rotateNow(): Promise<void> {
     if (!this.inFlight) {
       this.inFlight = this.mutex
         .runExclusive(() => this.rotate())

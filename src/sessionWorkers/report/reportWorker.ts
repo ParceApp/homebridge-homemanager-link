@@ -112,9 +112,12 @@ export class ReportWorker implements ISessionWorker {
     }
   }
 
-  /** Checks right away, instead of at the next poll, whether the subscription is valid. */
-  refreshSubscription(): void {
-    this._schedule(0);
+  /** Checks right away, instead of at the next poll, whether the subscription is valid. Does nothing while stopped. */
+  async refreshSubscription(): Promise<void> {
+    if (this._timeout) {
+      await this._linkService.rotateNow();
+      this._schedule(0);
+    }
   }
 
   private _schedule(delayMs: number): void {

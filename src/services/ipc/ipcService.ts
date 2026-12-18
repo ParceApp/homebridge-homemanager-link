@@ -147,7 +147,7 @@ export class IpcService {
         await this.linkService.unlink();
         break;
       case 'refresh-subscription':
-        this.reportWorker.refreshSubscription();
+        await this.reportWorker.refreshSubscription();
         break;
       case 'status':
         break;

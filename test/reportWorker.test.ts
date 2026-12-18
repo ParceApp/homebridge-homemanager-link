@@ -24,7 +24,7 @@ const withSettings = (settings: Partial<ServerMetricsSettingsDto>): ServerMeDto 
 describe('ReportWorker', () => {
   let api: { getServerMe: ReturnType<typeof vi.fn>; reportMetrics: ReturnType<typeof vi.fn> };
   let metrics: { collect: ReturnType<typeof vi.fn>; shutdownReport: ReturnType<typeof vi.fn>; acknowledge: ReturnType<typeof vi.fn> };
-  let linkService: { setSuspended: ReturnType<typeof vi.fn> };
+  let linkService: { setSuspended: ReturnType<typeof vi.fn>, rotateNow: ReturnType<typeof vi.fn> };
   let log: Logging;
   let worker: ReportWorker;
 
@@ -43,7 +43,7 @@ describe('ReportWorker', () => {
       acknowledge: vi.fn(),
     };
     log = makeLog();
-    linkService = { setSuspended: vi.fn() };
+    linkService = { setSuspended: vi.fn(), rotateNow: vi.fn() };
     worker = new ReportWorker(api as unknown as ApiService, linkService as unknown as LinkService, metrics as unknown as MetricsWorker, log);
   });
 
@@ -211,7 +211,7 @@ describe('ReportWorker', () => {
       await vi.advanceTimersByTimeAsync(0);
 
       api.getServerMe.mockResolvedValue(ME);
-      worker.refreshSubscription();
+      await worker.refreshSubscription();
       await vi.advanceTimersByTimeAsync(0);
       expect(linkService.setSuspended).toHaveBeenLastCalledWith(false);
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
@@ -221,7 +221,7 @@ describe('ReportWorker', () => {
       await worker.start();
       await vi.advanceTimersByTimeAsync(1000);
 
-      worker.refreshSubscription();
+      await worker.refreshSubscription();
       await vi.advanceTimersByTimeAsync(0);
       expect(api.getServerMe).toHaveBeenCalledTimes(2);
       expect(linkService.setSuspended).toHaveBeenLastCalledWith(true);
