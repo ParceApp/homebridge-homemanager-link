@@ -19,6 +19,7 @@ const SETTINGS: ServerMetricsSettingsDto = {
 const ME: ServerMeDto = { linkStatus: 'LINKED', features: ['base', 'monitoring'], pollIntervalSeconds: 300, metricsSettings: SETTINGS };
 const SUSPENDED: ServerMeDto = { linkStatus: 'SUSPENDED', features: [], pollIntervalSeconds: 3600, metricsSettings: null };
 const INTERVAL_MS = ME.pollIntervalSeconds * 1000;
+const httpError = (status: number) => new AxiosError(`status ${status}`, undefined, undefined, undefined, { status } as never);
 const withSettings = (settings: Partial<ServerMetricsSettingsDto>): ServerMeDto => ({ ...ME, metricsSettings: { ...SETTINGS, ...settings } });
 
 describe('ReportWorker', () => {
@@ -118,13 +119,44 @@ describe('ReportWorker', () => {
 
   it('fetches the state again after a 403, since monitoring may have been revoked', async () => {
     await started();
-    api.reportMetrics.mockRejectedValueOnce(new AxiosError('forbidden', '403', undefined, undefined, { status: 403 } as never));
+    api.reportMetrics.mockRejectedValueOnce(httpError(403));
     api.getServerMe.mockResolvedValueOnce(SUSPENDED);
 
     await vi.advanceTimersByTimeAsync(INTERVAL_MS); // 403
     await vi.advanceTimersByTimeAsync(RETRY_INITIAL_MS);
     expect(api.getServerMe).toHaveBeenCalledTimes(2);
     expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+  });
+
+  it('warns once per outage and logs the recovery', async () => {
+    api.reportMetrics
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(ME)
+      .mockRejectedValueOnce(new Error('offline'));
+
+    await started();
+    await vi.advanceTimersByTimeAsync(RETRY_INITIAL_MS);
+    expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+    expect(log.warn).toHaveBeenCalledOnce();
+    expect(log.info).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(RETRY_INITIAL_MS * 2);
+    expect(log.info).toHaveBeenCalledOnce();
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining('works again'));
+
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(log.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('warns once when reports keep being rejected although the server is not suspended', async () => {
+    api.reportMetrics.mockRejectedValue(httpError(402));
+
+    await started();
+    expect(log.warn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 5);
+    expect(log.warn).toHaveBeenCalledOnce();
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Reporting failed'));
   });
 
   it('does not schedule anything after stop(), even with a request in flight', async () => {
@@ -204,6 +236,50 @@ describe('ReportWorker', () => {
       await vi.advanceTimersByTimeAsync(SUSPENDED.pollIntervalSeconds * 1000);
       expect(api.reportMetrics).toHaveBeenCalledTimes(1);
       expect(api.getServerMe).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([402, 403])('notices the suspension when a regular report is rejected with %i, and only logs that', async (status) => {
+      api.getServerMe.mockResolvedValueOnce(ME);
+      await started();
+      api.reportMetrics.mockRejectedValue(httpError(status));
+
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS + RETRY_INITIAL_MS + SUSPENDED.pollIntervalSeconds * 3000);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(true);
+      expect(log.warn).toHaveBeenCalledOnce();
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('suspended'));
+      expect(log.info).not.toHaveBeenCalled();
+    });
+
+    it('notices the suspension when an event report is rejected with 402', async () => {
+      api.getServerMe.mockResolvedValueOnce(ME);
+      await started();
+      api.reportMetrics.mockRejectedValue(httpError(402));
+
+      await worker.reportEvent(['publishBridges']);
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+      expect(api.reportMetrics).toHaveBeenCalledTimes(2);
+      expect(linkService.setSuspended).toHaveBeenLastCalledWith(true);
+      expect(log.warn).toHaveBeenCalledOnce();
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('suspended'));
+    });
+
+    it('does not report even if monitoring is still listed', async () => {
+      api.getServerMe.mockResolvedValue({ ...ME, linkStatus: 'SUSPENDED' });
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3);
+      expect(api.reportMetrics).not.toHaveBeenCalled();
+      expect(log.warn).toHaveBeenCalledOnce();
+    });
+
+    it('does not warn about the suspension again after a failed poll', async () => {
+      await worker.start();
+      await vi.advanceTimersByTimeAsync(0);
+      api.getServerMe.mockRejectedValueOnce(httpError(403));
+
+      await vi.advanceTimersByTimeAsync(SUSPENDED.pollIntervalSeconds * 1000 + RETRY_INITIAL_MS);
+      expect(api.getServerMe).toHaveBeenCalledTimes(3);
+      expect(log.warn).toHaveBeenCalledOnce();
     });
 
     it('refreshSubscription() notices a renewal without waiting for the next poll', async () => {

@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. This project fo
 ## 0.3.0-beta.0
 
 - Add a `/refresh-subscription` request to the plugin UI server that checks right away whether a suspended subscription was renewed.
+- Fix an issue where the plugin did not notice a suspended subscription while running, kept reporting and logged a warning every 2 minutes.
 
 ## 0.2.0-beta.1
 - Fix an issue where the plugin published the memory usage in bytes instead of MiB

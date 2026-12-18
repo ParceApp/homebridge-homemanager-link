@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
+import type { Logging } from 'homebridge';
 import { LinkService } from '../src/services/link/linkService.ts';
 import { resolvePaths } from '../src/shared/paths.ts';
 import { jsonResponse, makeAccessToken, makeLog, makeTempDir } from './helpers/index.ts';
@@ -12,6 +13,7 @@ describe('LinkService', () => {
   let credentialsPath: string;
   let link: LinkService;
   let api: ApiService;
+  let log: Logging;
   const onLinkedChange = vi.fn();
   /** Registration token for the configured server. */
   const REG = makeAccessToken('srv_1');
@@ -44,7 +46,8 @@ describe('LinkService', () => {
     credentialsPath = resolvePaths(dir).credentials;
     platformServerId = 'srv_1';
     api = new ApiService({ axiosInstance: axios.create({ baseURL: 'http://localhost:3003', adapter: 'fetch' }) });
-    link = new LinkService(api, dir, makeLog(), platformUi, { onLinkedChange });
+    log = makeLog();
+    link = new LinkService(api, dir, log, platformUi, { onLinkedChange });
   });
 
   afterEach(() => {
@@ -339,7 +342,7 @@ describe('LinkService', () => {
       expect(readCreds().refreshToken).toBe('ref_newer');
     });
 
-    it('keeps tokens and retries with backoff on transient failures', async () => {
+    it('keeps tokens and retries with backoff on transient failures, warning once', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch')
         .mockRejectedValueOnce(new TypeError('network down'))
         .mockRejectedValueOnce(new TypeError('network down'))
@@ -356,9 +359,12 @@ describe('LinkService', () => {
 
       await vi.advanceTimersByTimeAsync(59_000);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(log.warn).toHaveBeenCalledOnce();
+      expect(log.info).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1_000);
       expect(fetchSpy).toHaveBeenCalledTimes(3);
       expect(readCreds().refreshToken).toBe('ref_new');
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('works again'));
     });
 
     it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(

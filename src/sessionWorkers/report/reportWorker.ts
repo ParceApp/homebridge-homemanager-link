@@ -15,6 +15,11 @@ import { Backoff } from '../../util/backoff.ts';
 import { AsyncMutex } from '../../util/mutex.ts';
 import { RETRY_INITIAL_MS, RETRY_MAX_MS, SHUTDOWN_REPORT_TIMEOUT_MS } from '../../settings.ts';
 
+/** The subscription lapsed (402) or monitoring was revoked (403) since the last state. */
+function isRevoked(err: unknown): boolean {
+  return isAxiosError(err) && (err.response?.status === 402 || err.response?.status === 403);
+}
+
 export class ReportWorker implements ISessionWorker {
   private _me?: ServerMeDto;
   private _timeout?: NodeJS.Timeout;
@@ -23,6 +28,8 @@ export class ReportWorker implements ISessionWorker {
   private _session = 0;
   private _eventReportsInCurrentUpdateInterval = 0;
   private _shuttingDown = false;
+  /** The current outage was already warned about; repeats go to debug until a run succeeds. */
+  private _failureLogged = false;
   /** One report at a time: an older, shorter bridge event list must not reach the API after a newer one. */
   private readonly _reportMutex = new AsyncMutex();
 
@@ -39,6 +46,7 @@ export class ReportWorker implements ISessionWorker {
     this._me = undefined;
     this._eventReportsInCurrentUpdateInterval = 0;
     this._shuttingDown = false;
+    this._failureLogged = false;
     this._backoff.reset();
     this._schedule(0);
   }
@@ -107,7 +115,8 @@ export class ReportWorker implements ISessionWorker {
       }
     } catch (err) {
       if (session === this._session) {
-        this._log.warn(`Event report failed (${String(err)}). The next regular report includes it.`);
+        const level = this._failureLogged || isRevoked(err) ? 'debug' : 'warn';
+        this._log[level](`Event report failed (${String(err)}). The next regular report includes it.`);
       }
     }
   }
@@ -152,6 +161,10 @@ export class ReportWorker implements ISessionWorker {
 
       this._eventReportsInCurrentUpdateInterval = 0;
       this._backoff.reset();
+      if (this._failureLogged) {
+        this._failureLogged = false;
+        this._log.info('Connection to Homemanager Cloud works again.');
+      }
       delayMs = me.pollIntervalSeconds * 1000;
       this._log.debug(`${metricsSettings ? 'Metrics reported' : 'Server state fetched'}. Next call in ${me.pollIntervalSeconds}s.`);
     } catch (err) {
@@ -159,24 +172,33 @@ export class ReportWorker implements ISessionWorker {
         return;
       }
 
-      // Monitoring was revoked since the last state; the retry fetches the current one instead of reporting.
-      if (isAxiosError(err) && err.response?.status === 403) {
-        this._me = undefined;
-      }
+      // After a first rejection the retry fetches the state and logs a suspension itself; only a repeated one is a failure.
+      const quiet = this._failureLogged || (isRevoked(err) && !this._backoff.retrying);
+      this._failureLogged ||= !quiet;
       delayMs = this._backoff.next();
-      this._log.warn(`Reporting failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
+      this._log[quiet ? 'debug' : 'warn'](`Reporting failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
     }
 
     this._schedule(delayMs);
   }
 
-  /** Collects inside the lock, so the report carries the latest events. */
+  /**
+   * Collects inside the lock, so the report carries the latest events. A rejected report forgets the state, so the
+   * next run fetches the current one instead of reporting.
+   */
   private _report(collect: () => Promise<ReportServerMetricsRequestDto>, options?: { timeout?: number }): Promise<ServerMeDto> {
     return this._reportMutex.runExclusive(async () => {
       const report = await collect();
-      const me = await this._apiService.reportMetrics(report, options);
-      this._metrics.acknowledge(report);
-      return me;
+      try {
+        const me = await this._apiService.reportMetrics(report, options);
+        this._metrics.acknowledge(report);
+        return me;
+      } catch (err) {
+        if (isRevoked(err)) {
+          this._me = undefined;
+        }
+        throw err;
+      }
     });
   }
 
@@ -195,8 +217,11 @@ export class ReportWorker implements ISessionWorker {
     }
   }
 
-  /** The metrics settings if the server may report metrics, i.e. 'monitoring' is granted. */
+  /** The metrics settings if the server may report metrics, i.e. it is not suspended and 'monitoring' is granted. */
   private _shouldReportMetrics(me: ServerMeDto | undefined): ServerMetricsSettingsDto | undefined {
-    return me?.features.includes(ServerMeDtoFeaturesItem.monitoring) ? me.metricsSettings ?? undefined : undefined;
+    if (!me || me.linkStatus === ServerMeDtoLinkStatus.SUSPENDED || !me.features.includes(ServerMeDtoFeaturesItem.monitoring)) {
+      return undefined;
+    }
+    return me.metricsSettings ?? undefined;
   }
 }

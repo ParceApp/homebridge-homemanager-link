@@ -15,4 +15,13 @@ describe('Backoff', () => {
     backoff.reset();
     expect(backoff.next()).toBe(1_000);
   });
+
+  it('is retrying from the first next() until reset()', () => {
+    const backoff = new Backoff(1_000, 5_000);
+    expect(backoff.retrying).toBe(false);
+    backoff.next();
+    expect(backoff.retrying).toBe(true);
+    backoff.reset();
+    expect(backoff.retrying).toBe(false);
+  });
 });

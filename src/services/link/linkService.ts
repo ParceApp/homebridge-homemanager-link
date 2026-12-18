@@ -280,6 +280,9 @@ export class LinkService {
       this.unsaved = tokens;
       this.save({ ...creds, refreshToken: tokens.refreshToken, updatedAt: new Date().toISOString() });
       this.unsaved = null;
+      if (this.retryBackoff.retrying) {
+        this.log.info('Token refresh works again.');
+      }
       this.retryBackoff.reset();
 
       const platformServerId = this.platformUi?.getHomemanagerServerId();
@@ -306,8 +309,9 @@ export class LinkService {
 
         this.events.onLinkedChange?.(false);
       } else {
+        const level = this.retryBackoff.retrying ? 'debug' : 'warn';
         const delayMs = this.retryBackoff.next();
-        this.log.warn(`Token refresh failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
+        this.log[level](`Token refresh failed (${String(err)}). Retrying in ${Math.round(delayMs / 1000)}s.`);
 
         if (this.started) {
           this.schedule(delayMs);
